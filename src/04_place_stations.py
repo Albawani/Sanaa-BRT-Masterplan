@@ -34,7 +34,6 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import branca.colormap as cm
-import folium
 import geopandas as gpd
 import networkx as nx
 import numpy as np
@@ -43,10 +42,12 @@ import pandas as pd
 import rasterio
 from rasterstats import zonal_stats
 from scipy.spatial import cKDTree
-from shapely.geometry import LineString, MultiLineString, MultiPoint, Point
+from shapely.geometry import LineString, MultiLineString, MultiPoint, Point, mapping
 from shapely.ops import nearest_points
 
 from src import config
+
+PHASE1_SET = set(config.PHASE1_ROUTES)
 
 STATION_TYPE_PRIORITY = {
     "civic_anchor": 4,
@@ -718,329 +719,530 @@ def compute_walk_catchment(
     return catchment_wgs84, stats
 
 
-def build_masterplan_map(
+def _round_coords_geom(geom: Any, decimals: int = 5) -> dict[str, Any]:
+    """Convert a Shapely geometry to GeoJSON dict with rounded coordinates for compact HTML."""
+    raw = mapping(geom)
+
+    def _r(obj: Any) -> Any:
+        if isinstance(obj, (list, tuple)):
+            if len(obj) >= 2 and isinstance(obj[0], (int, float)) and isinstance(obj[1], (int, float)):
+                return [round(float(obj[0]), decimals), round(float(obj[1]), decimals)]
+            return [_r(item) for item in obj]
+        return obj
+
+    return {"type": raw["type"], "coordinates": _r(raw["coordinates"])}
+
+
+def render_masterplan_html(
     zones_wgs84: gpd.GeoDataFrame,
     od_df: pd.DataFrame,
     routes_wgs84: gpd.GeoDataFrame,
     stations_wgs84: gpd.GeoDataFrame,
-    catchment_wgs84: gpd.GeoDataFrame,
+    catchment_full_wgs84: gpd.GeoDataFrame,
+    catchment_p1_wgs84: gpd.GeoDataFrame,
     anchors_list: list[dict[str, Any]],
-    catchment_stats: dict[str, float],
-) -> folium.Map:
-    """Build complete dark-mode interactive BRT Masterplan map with routes, stations, & 500 m catchment."""
+    full_stats: dict[str, float],
+    p1_stats: dict[str, float],
+) -> str:
+    """Build a crisp, self-contained Leaflet masterplan map with OSM default & Phase 1/Full toggle."""
     zones = zones_wgs84.to_crs(config.CRS_WGS84).copy()
-    if "centroid_lat" not in zones.columns or "centroid_lon" not in zones.columns:
-        centroids = zones.to_crs(config.CRS_METRIC).geometry.centroid.to_crs(config.CRS_WGS84)
-        zones["centroid_lon"] = centroids.x
-        zones["centroid_lat"] = centroids.y
-
-    center_lat = float(zones["centroid_lat"].mean())
-    center_lon = float(zones["centroid_lon"].mean())
-
-    m = folium.Map(
-        location=[center_lat, center_lon],
-        zoom_start=12,
-        tiles=None,
-        control_scale=True,
-    )
-    folium.TileLayer(
-        tiles="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-        attr="&copy; OpenStreetMap contributors &copy; CARTO",
-        name="Dark Matter (CARTO)",
-        subdomains="abcd",
-        max_zoom=20,
-        show=True,
-    ).add_to(m)
-    folium.TileLayer(
-        tiles="OpenStreetMap",
-        name="OpenStreetMap (Light)",
-        show=False,
-    ).add_to(m)
-
-    # 1. Population Density Backdrop
     density_vals = zones["pop_density_km2"].fillna(0.0).astype(float)
     vmax_density = max(float(np.percentile(density_vals, 95)) if len(density_vals) else 1000.0, 1.0)
     vmin_density = min(float(density_vals.min()) if len(density_vals) else 0.0, vmax_density - 1e-3)
-    density_cmap = cm.LinearColormap(
-        colors=["#0f172a", "#312e81", "#6d28d9", "#c2410c", "#facc15"],
-        vmin=vmin_density,
-        vmax=vmax_density,
-        caption="Population Density (residents / km²)",
-    )
-    density_cmap.add_to(m)
 
-    pop_layer = folium.FeatureGroup(name="Population Density Backdrop", show=True)
-    folium.GeoJson(
-        zones[["zone_id", "top_poi", "population", "pop_density_km2", "geometry"]],
-        style_function=lambda feat: {
-            "fillColor": density_cmap(
-                min(max(float(feat["properties"]["pop_density_km2"]), vmin_density), vmax_density)
-            ),
-            "color": "#1e293b",
-            "weight": 0.4,
-            "fillOpacity": 0.38,
-        },
-        tooltip=folium.GeoJsonTooltip(
-            fields=["zone_id", "top_poi", "population"],
-            aliases=["Zone:", "Top Hub:", "Population:"],
-        ),
-    ).add_to(pop_layer)
-    pop_layer.add_to(m)
+    # Compact zones GeoJSON features
+    zone_features = [
+        {
+            "type": "Feature",
+            "properties": {
+                "id": str(r["zone_id"]),
+                "hub": str(r.get("top_poi", r["zone_id"])),
+                "pop": int(round(float(r["population"]))),
+                "dens": round(float(r["pop_density_km2"]), 1),
+            },
+            "geometry": _round_coords_geom(r.geometry, 5),
+        }
+        for _, r in zones.iterrows()
+    ]
 
-    # 2. 500 m Walk Catchment Layer (OFF by default to keep map clean)
-    catchment_layer = folium.FeatureGroup(name="500 m Walk Catchment", show=False)
-    folium.GeoJson(
-        catchment_wgs84,
-        style_function=lambda _: {
-            "fillColor": "#14b8a6",
-            "color": "#5eead4",
-            "weight": 1.6,
-            "fillOpacity": 0.28,
-        },
-        tooltip=(
-            f"500 m Pedestrian Catchment (~6 min walk): "
-            f"{catchment_stats['population_covered']:,.0f} residents "
-            f"({catchment_stats['pop_coverage_pct']:.1f}% of Sana'a, "
-            f"{catchment_stats['area_km2']:.1f} km²)"
-        ),
-    ).add_to(catchment_layer)
-    catchment_layer.add_to(m)
-
-    # 3. Top 30 OD Desire Lines Reference (OFF by default)
-    if not od_df.empty:
-        od_layer = folium.FeatureGroup(name="Top 30 OD Desire Lines (Reference)", show=False)
-        for _, row in od_df.nlargest(30, "daily_trips").iterrows():
-            folium.PolyLine(
-                locations=[
-                    (float(row["origin_lat"]), float(row["origin_lon"])),
-                    (float(row["dest_lat"]), float(row["dest_lon"])),
-                ],
-                color="#94a3b8",
-                weight=1.5,
-                opacity=0.45,
-                dash_array="5, 6",
-                tooltip=f"{row['origin_id']} → {row['dest_id']}: {float(row['daily_trips']):,.0f} trips/day",
-            ).add_to(od_layer)
-        od_layer.add_to(m)
-
-    # 4. Proposed Trunk BRT Corridors
-    routes_layer = folium.FeatureGroup(name="Proposed Trunk BRT Corridors", show=True)
+    # Compact routes payload
+    routes_payload = []
     for _, r in routes_wgs84.iterrows():
-        coords_latlon = [(lat, lon) for lon, lat in r.geometry.coords]
-        color = str(r.get("color", "#00e5ff"))
-        r_name = html.escape(str(r["route_name"]))
-        streets = html.escape(str(r.get("corridor_streets", "")))
-        n_st = int(r["station_count"])
-        avg_sp = float(r["avg_spacing_m"])
-        rt_min = float(r["station_run_time_min"])
-
-        popup_html = (
-            f"<div style='font-family:sans-serif;min-width:260px;'>"
-            f"<div style='font-weight:700;color:{color};font-size:14px;'>"
-            f"{r['route_id']}: {r_name}</div>"
-            f"<hr style='margin:4px 0;border-color:#cbd5e1;'>"
-            f"<b>Corridor Length:</b> {float(r['length_km']):.2f} km<br>"
-            f"<b>Stations:</b> {n_st} (avg spacing: {avg_sp:.0f} m)<br>"
-            f"<b>Updated BRT Run Time:</b> {rt_min:.1f} min "
-            f"(25 km/h cruise + 40s/stop)<br>"
-            f"<b>Individual Catchment Demand:</b> {float(r['direct_daily_trips']):,.0f} trips/day<br>"
-            f"<b>Key Arterials:</b> {streets}"
-            f"</div>"
+        coords_latlon = [[round(lat, 5), round(lon, 5)] for lon, lat in r.geometry.coords]
+        routes_payload.append(
+            {
+                "id": str(r["route_id"]),
+                "name": str(r["route_name"]),
+                "phase": int(r["phase"]),
+                "km": round(float(r["length_km"]), 2),
+                "stops": int(r["station_count"]),
+                "sp": round(float(r["avg_spacing_m"]), 0),
+                "rt": round(float(r["station_run_time_min"]), 1),
+                "trips": int(round(float(r["direct_daily_trips"]))),
+                "streets": str(r.get("corridor_streets", "")),
+                "c": str(r.get("color", "#0284c7")),
+                "pts": coords_latlon,
+            }
         )
-        folium.PolyLine(
-            locations=coords_latlon,
-            color="#0f172a",
-            weight=8.5,
-            opacity=0.75,
-        ).add_to(routes_layer)
-        folium.PolyLine(
-            locations=coords_latlon,
-            color=color,
-            weight=5.0,
-            opacity=0.92,
-            tooltip=(
-                f"{r['route_id']}: {r['route_name']} ({float(r['length_km']):.1f} km | "
-                f"{n_st} stops | {rt_min:.1f} min)"
-            ),
-            popup=folium.Popup(popup_html, max_width=360),
-        ).add_to(routes_layer)
-    routes_layer.add_to(m)
 
-    # 5. BRT Stations Layer (standard white-bordered circles; larger gold-ringed transfer hubs)
-    stations_layer = folium.FeatureGroup(name="BRT Stations", show=True)
-    route_color_map = dict(zip(routes_wgs84["route_id"], routes_wgs84["color"]))
-
-    # Draw standard & terminus stations first, then transfer hubs & civic anchors on top
-    ordered_stations = stations_wgs84.sort_values(
-        by=["is_transfer_hub", "serving_lines_count"], ascending=[True, True]
-    )
-    for _, st in ordered_stations.iterrows():
-        s_name = html.escape(str(st["station_name"]))
-        s_type = str(st["station_type"])
+    # Compact stations payload
+    stations_payload = []
+    for _, st in stations_wgs84.iterrows():
         lines_list = json.loads(str(st["serving_lines"]))
-        lines_str = ", ".join(lines_list)
-        is_hub = bool(st["is_transfer_hub"]) or len(lines_list) >= 2
-        street_txt = html.escape(str(st["corridor_street"]) or "Major Arterial")
-
-        type_badge = s_type.replace("_", " ").title()
-        if is_hub and s_type != "transfer_hub":
-            type_badge = f"{type_badge} / Transfer Hub"
-
-        popup_html = (
-            f"<div style='font-family:sans-serif;min-width:225px;'>"
-            f"<div style='font-weight:700;font-size:13px;color:#0f172a;'>"
-            f"{st['station_id']}: {s_name}</div>"
-            f"<hr style='margin:4px 0;border-color:#cbd5e1;'>"
-            f"<b>Type:</b> {html.escape(type_badge)}<br>"
-            f"<b>Serving Lines ({len(lines_list)}):</b> <b>{html.escape(lines_str)}</b><br>"
-            f"<b>Corridor / Street:</b> {street_txt}"
-            f"</div>"
+        stations_payload.append(
+            {
+                "id": str(st["station_id"]),
+                "name": str(st["station_name"]),
+                "type": str(st["station_type"]),
+                "phase": int(st["phase"]),
+                "lines": lines_list,
+                "hub": bool(st["is_transfer_hub"]),
+                "p1_hub": len([x for x in lines_list if x in PHASE1_SET]) >= 2,
+                "street": str(st.get("corridor_street", "") or "Major Arterial"),
+                "lat": round(float(st["lat"]), 5),
+                "lon": round(float(st["lon"]), 5),
+            }
         )
 
-        if is_hub:
-            # Outer gold halo ring + dark core for multi-line transfer hubs
-            folium.CircleMarker(
-                location=[float(st["lat"]), float(st["lon"])],
-                radius=9.5,
-                color="#facc15",
-                weight=3.0,
-                fill=True,
-                fill_color="#0f172a",
-                fill_opacity=0.95,
-                tooltip=f"Transfer Hub: {st['station_name']} ({lines_str})",
-                popup=folium.Popup(popup_html, max_width=320),
-            ).add_to(stations_layer)
-        elif s_type == "terminus":
-            line_col = str(route_color_map.get(lines_list[0], "#38bdf8"))
-            folium.CircleMarker(
-                location=[float(st["lat"]), float(st["lon"])],
-                radius=6.8,
-                color="#ffffff",
-                weight=2.2,
-                fill=True,
-                fill_color=line_col,
-                fill_opacity=1.0,
-                tooltip=f"Terminus: {st['station_name']} ({lines_str})",
-                popup=folium.Popup(popup_html, max_width=320),
-            ).add_to(stations_layer)
-        else:
-            line_col = str(route_color_map.get(lines_list[0], "#e2e8f0"))
-            folium.CircleMarker(
-                location=[float(st["lat"]), float(st["lon"])],
-                radius=4.6,
-                color="#ffffff",
-                weight=1.6,
-                fill=True,
-                fill_color=line_col,
-                fill_opacity=0.95,
-                tooltip=f"{st['station_name']} ({lines_str})",
-                popup=folium.Popup(popup_html, max_width=320),
-            ).add_to(stations_layer)
-
-    stations_layer.add_to(m)
-
-    # 6. Mandatory Civic Anchors (distinct gold star markers + permanent labels)
-    anchors_layer = folium.FeatureGroup(name="Mandatory Civic Anchors", show=True)
-    for anchor in anchors_list:
-        a_short = str(anchor.get("short_name", anchor["name"]))
-        a_name = str(anchor["name"])
-        # Look up serving lines from anchor station(s)
-        matching_st = stations_wgs84[stations_wgs84["anchor_id"] == str(anchor["anchor_id"])]
+    # Compact anchors payload
+    anchors_payload = []
+    for a in anchors_list:
+        aid = str(a["anchor_id"])
+        matching = stations_wgs84[stations_wgs84["anchor_id"] == aid]
         serving_set: set[str] = set()
-        for _, mrow in matching_st.iterrows():
-            serving_set.update(json.loads(str(mrow["serving_lines"])))
-        lines_badge = ", ".join(sorted(serving_set)) if serving_set else "Served"
+        for _, mr in matching.iterrows():
+            serving_set.update(json.loads(str(mr["serving_lines"])))
+        anchors_payload.append(
+            {
+                "name": str(a["name"]),
+                "short": str(a.get("short_name", a["name"])),
+                "zone": str(a.get("zone_id", "")),
+                "lines": sorted(serving_set),
+                "lat": round(float(a["lat"]), 5),
+                "lon": round(float(a["lon"]), 5),
+            }
+        )
 
-        star_svg = (
-            "<div style='display:flex;align-items:center;justify-content:center;"
-            "width:30px;height:30px;border-radius:50%;background:rgba(15,23,42,0.92);"
-            "border:2px solid #facc15;box-shadow:0 0 12px rgba(250,204,21,0.85);'>"
-            "<svg width='18' height='18' viewBox='0 0 24 24' fill='#facc15' "
-            "stroke='#0f172a' stroke-width='1.2'>"
-            "<polygon points='12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 "
-            "12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2'/>"
-            "</svg></div>"
-        )
-        popup_html = (
-            f"<div style='font-family:sans-serif;min-width:230px;'>"
-            f"<div style='font-weight:700;color:#d97706;font-size:13px;'>★ {html.escape(a_name)}</div>"
-            f"<hr style='margin:4px 0;border-color:#cbd5e1;'>"
-            f"<b>Zone:</b> {html.escape(str(anchor.get('zone_id', '')))}<br>"
-            f"<b>Served by BRT Lines:</b> <b>{html.escape(lines_badge)}</b>"
-            f"</div>"
-        )
-        permanent_label_html = (
-            f"<span style='font-weight:700;color:#fef08a;'>★ {html.escape(a_short)}</span> "
-            f"<span style='color:#cbd5e1;'>({html.escape(lines_badge)})</span>"
-        )
-        folium.Marker(
-            location=[float(anchor["lat"]), float(anchor["lon"])],
-            icon=folium.DivIcon(html=star_svg, icon_size=(30, 30), icon_anchor=(15, 15)),
-            popup=folium.Popup(popup_html, max_width=320),
-            tooltip=folium.Tooltip(
-                permanent_label_html,
-                permanent=True,
-                direction="right",
-                offset=(16, 0),
-                style=(
-                    "background-color: rgba(15, 23, 42, 0.92); color: #f8fafc; "
-                    "border: 1px solid #facc15; border-radius: 5px; padding: 3px 7px; "
-                    "font-family: -apple-system, BlinkMacSystemFont, sans-serif; "
-                    "font-size: 11px; box-shadow: 0 2px 8px rgba(0,0,0,0.6);"
-                ),
-            ),
-        ).add_to(anchors_layer)
-    anchors_layer.add_to(m)
+    # Top 30 OD desire lines reference
+    od_payload = []
+    if not od_df.empty:
+        for _, row in od_df.nlargest(30, "daily_trips").iterrows():
+            od_payload.append(
+                {
+                    "o": str(row["origin_id"]),
+                    "d": str(row["dest_id"]),
+                    "t": int(round(float(row["daily_trips"]))),
+                    "p": [
+                        [round(float(row["origin_lat"]), 5), round(float(row["origin_lon"]), 5)],
+                        [round(float(row["dest_lat"]), 5), round(float(row["dest_lon"]), 5)],
+                    ],
+                }
+            )
 
-    # 7. Masterplan Summary Overlay Card
-    n_transfer_hubs = int(stations_wgs84["is_transfer_hub"].sum())
-    total_len_km = float(routes_wgs84["length_km"].sum())
-    legend_rows = "".join(
-        f"<div style='display:flex;align-items:center;margin-top:3px;'>"
-        f"<span style='display:inline-block;width:14px;height:4px;background:{r['color']};"
-        f"margin-right:7px;border-radius:2px;flex-shrink:0;'></span>"
-        f"<span><b>{r['route_id']}</b> ({float(r['length_km']):.1f} km, {int(r['station_count'])} stops, "
-        f"{float(r['station_run_time_min']):.0f}m) — {html.escape(str(r['route_name'])[:32])}</span>"
-        f"</div>"
-        for _, r in routes_wgs84.iterrows()
+    # Simplified dissolved 500 m catchments (tolerance ~12 m in degrees ≈ 0.00011 keeps polygons crisp & light)
+    catch_full_geom = _round_coords_geom(
+        catchment_full_wgs84.geometry.iloc[0].simplify(0.00010, preserve_topology=True), 5
     )
-    summary_html = f"""
-    <div style="
-        position: fixed;
-        top: 14px;
-        left: 54px;
-        z-index: 9999;
-        background: rgba(15, 23, 42, 0.93);
-        color: #f8fafc;
-        border: 1px solid #334155;
-        border-radius: 8px;
-        padding: 10px 14px;
-        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
-        max-width: 465px;
-        font-size: 11px;
-    ">
-      <div style="font-size: 14px; font-weight: 700;">
-        Sana'a Tier-1 BRT Masterplan &amp; Station Network
-      </div>
-      <div style="color: #cbd5e1; margin-top: 4px; line-height: 1.5;">
-        Unique Stations: <b style="color:#38bdf8;">{len(stations_wgs84)}</b>
-        (Transfer Hubs: <b style="color:#facc15;">{n_transfer_hubs}</b>) &nbsp;|&nbsp;
-        Network: <b>{total_len_km:.1f} km</b><br>
-        500 m Walk Catchment: <b style="color:#2dd4bf;">{catchment_stats['population_covered']:,.0f} residents
-        ({catchment_stats['pop_coverage_pct']:.1f}% of Sana'a)</b>
-      </div>
-      <div style="margin-top: 7px; border-top: 1px solid #334155; padding-top: 6px;">
-        {legend_rows}
-      </div>
-    </div>
-    """
-    m.get_root().html.add_child(folium.Element(summary_html))
-    folium.LayerControl(collapsed=False).add_to(m)
+    catch_p1_geom = _round_coords_geom(
+        catchment_p1_wgs84.geometry.iloc[0].simplify(0.00010, preserve_topology=True), 5
+    )
 
-    minx, miny, maxx, maxy = zones.total_bounds
-    m.fit_bounds([[miny, minx], [maxy, maxx]])
-    return m
+    p1_routes_df = routes_wgs84[routes_wgs84["phase"] == 1]
+    p1_stations_df = stations_wgs84[stations_wgs84["phase"] == 1]
+    p1_hubs_count = sum(1 for s in stations_payload if s["p1_hub"])
+
+    payload = {
+        "bounds": [
+            [round(float(zones.total_bounds[1]), 5), round(float(zones.total_bounds[0]), 5)],
+            [round(float(zones.total_bounds[3]), 5), round(float(zones.total_bounds[2]), 5)],
+        ],
+        "densRange": [round(vmin_density, 1), round(vmax_density, 1)],
+        "zones": {"type": "FeatureCollection", "features": zone_features},
+        "routes": routes_payload,
+        "stations": stations_payload,
+        "anchors": anchors_payload,
+        "od": od_payload,
+        "catchFull": {
+            "geom": catch_full_geom,
+            "pop": int(round(full_stats["population_covered"])),
+            "pct": round(full_stats["pop_coverage_pct"], 1),
+            "area": round(full_stats["area_km2"], 1),
+            "km": round(float(routes_wgs84["length_km"].sum()), 1),
+            "stations": int(len(stations_wgs84)),
+            "hubs": int(stations_wgs84["is_transfer_hub"].sum()),
+            "capex": "$324.5M–$618.3M",
+        },
+        "catchP1": {
+            "geom": catch_p1_geom,
+            "pop": int(round(p1_stats["population_covered"])),
+            "pct": round(p1_stats["pop_coverage_pct"], 1),
+            "area": round(p1_stats["area_km2"], 1),
+            "km": round(float(p1_routes_df["length_km"].sum()), 1),
+            "stations": int(len(p1_stations_df)),
+            "hubs": int(p1_hubs_count),
+            "capex": "$149.1M–$272.3M",
+        },
+    }
+    payload_json = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/")
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Sana'a Tier-1 BRT Masterplan &amp; Phased Rollout Map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+  html, body, #map {{ height: 100%; width: 100%; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }}
+  .hud-card {{
+    position: fixed; top: 14px; left: 54px; z-index: 1000;
+    background: rgba(15, 23, 42, 0.94); color: #f8fafc;
+    border: 1px solid rgba(71, 85, 105, 0.75); border-radius: 10px;
+    padding: 12px 15px; width: 410px; max-width: calc(100vw - 72px);
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.35);
+    font-size: 11.5px;
+  }}
+  .hud-title {{ font-size: 14.5px; font-weight: 800; letter-spacing: 0.2px; color: #ffffff; }}
+  .hud-sub {{ font-size: 11px; color: #94a3b8; margin-top: 2px; }}
+  .phase-toggle {{
+    display: flex; gap: 6px; margin-top: 10px;
+    background: rgba(30, 41, 59, 0.9); padding: 4px; border-radius: 8px;
+    border: 1px solid rgba(71, 85, 105, 0.6);
+  }}
+  .phase-btn {{
+    flex: 1; border: none; border-radius: 6px; padding: 7px 8px;
+    font-size: 11.5px; font-weight: 700; cursor: pointer;
+    background: transparent; color: #cbd5e1; transition: all 0.15s;
+  }}
+  .phase-btn:hover {{ color: #ffffff; background: rgba(51, 65, 85, 0.7); }}
+  .phase-btn.active {{
+    background: #0284c7; color: #ffffff;
+    box-shadow: 0 2px 8px rgba(2, 132, 199, 0.45);
+  }}
+  .phase-btn.active-p1 {{
+    background: #059669; color: #ffffff;
+    box-shadow: 0 2px 8px rgba(5, 150, 105, 0.45);
+  }}
+  .kpi-strip {{
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px;
+    margin-top: 10px;
+  }}
+  .kpi-box {{
+    background: rgba(30, 41, 59, 0.72); border: 1px solid rgba(71, 85, 105, 0.5);
+    border-radius: 7px; padding: 6px 9px;
+  }}
+  .kpi-k {{ font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.4px; color: #94a3b8; }}
+  .kpi-v {{ font-size: 13.5px; font-weight: 800; margin-top: 1px; color: #f8fafc; }}
+  .c-cyan {{ color: #38bdf8; }}
+  .c-teal {{ color: #2dd4bf; }}
+  .c-gold {{ color: #facc15; }}
+  .c-green {{ color: #34d399; }}
+  .legend-list {{
+    margin-top: 9px; border-top: 1px solid rgba(71, 85, 105, 0.6);
+    padding-top: 7px; display: flex; flex-direction: column; gap: 4px;
+  }}
+  .leg-item {{ display: flex; align-items: center; gap: 7px; font-size: 11px; }}
+  .leg-item.dimmed {{ opacity: 0.35; }}
+  .leg-bar {{ width: 15px; height: 4px; border-radius: 2px; flex-shrink: 0; }}
+  .leg-badge {{
+    font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 4px;
+    background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.45);
+  }}
+  .leg-badge.p2 {{
+    background: rgba(148, 163, 184, 0.15); color: #94a3b8; border-color: rgba(148, 163, 184, 0.3);
+  }}
+  .anchor-label {{
+    background: rgba(15, 23, 42, 0.92) !important; color: #f8fafc !important;
+    border: 1px solid #facc15 !important; border-radius: 5px !important;
+    padding: 3px 7px !important; font-size: 11px !important;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45) !important;
+  }}
+  .anchor-label::before {{ border-right-color: #facc15 !important; }}
+  .leaflet-popup-content-wrapper {{
+    background: #ffffff; color: #0f172a; border-radius: 8px;
+    box-shadow: 0 6px 20px rgba(15, 23, 42, 0.25);
+  }}
+  @media (max-width: 600px) {{
+    .hud-card {{ left: 10px; top: auto; bottom: 10px; width: calc(100vw - 20px); max-height: 46vh; overflow-y: auto; }}
+  }}
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div class="hud-card">
+  <div class="hud-title">Sana'a Tier-1 BRT Masterplan</div>
+  <div class="hud-sub" id="phase-subtitle">Full Network (Phase 1 + Phase 2) • 6 Cross-City Corridors</div>
+
+  <div class="phase-toggle">
+    <button id="btn-phase1" class="phase-btn">Phase 1 Starter (28.2 km)</button>
+    <button id="btn-full" class="phase-btn active">Full Network (Phase 1 + 2)</button>
+  </div>
+
+  <div class="kpi-strip">
+    <div class="kpi-box">
+      <div class="kpi-k">Corridors &amp; Stations</div>
+      <div class="kpi-v c-cyan" id="kpi-net">—</div>
+    </div>
+    <div class="kpi-box">
+      <div class="kpi-k">500 m Walk Catchment</div>
+      <div class="kpi-v c-teal" id="kpi-catch">—</div>
+    </div>
+    <div class="kpi-box">
+      <div class="kpi-k">CAPEX (Light → Standard)</div>
+      <div class="kpi-v c-green" id="kpi-capex">—</div>
+    </div>
+    <div class="kpi-box">
+      <div class="kpi-k">Transfer Hubs</div>
+      <div class="kpi-v c-gold" id="kpi-hubs">—</div>
+    </div>
+  </div>
+
+  <div class="legend-list" id="route-legend"></div>
+</div>
+
+<script>
+const DATA = {payload_json};
+
+(function() {{
+  const map = L.map("map", {{ zoomControl: true }}).fitBounds(DATA.bounds);
+
+  // Default active basemap: OpenStreetMap (Light)
+  const osmLight = L.tileLayer("https://tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png", {{
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    maxZoom: 19
+  }}).addTo(map);
+
+  // Optional secondary basemap
+  const cartoDark = L.tileLayer("https://{{s}}.basemaps.cartocdn.com/dark_all/{{z}}/{{x}}/{{y}}{{r}}.png", {{
+    attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
+    subdomains: "abcd",
+    maxZoom: 20
+  }});
+
+  // Density color ramp (high-contrast on light OSM)
+  function densityColor(val) {{
+    const [vmin, vmax] = DATA.densRange;
+    const t = Math.max(0, Math.min(1, (val - vmin) / Math.max(vmax - vmin, 1)));
+    const stops = ["#fef3c7", "#fdba74", "#f97316", "#dc2626", "#7f1d1d"];
+    const idx = Math.min(stops.length - 1, Math.floor(t * stops.length));
+    return stops[idx];
+  }}
+
+  // 1. Population Density Backdrop
+  const popGroup = L.layerGroup().addTo(map);
+  L.geoJSON(DATA.zones, {{
+    style: (feat) => ({{
+      fillColor: densityColor(feat.properties.dens),
+      color: "#64748b",
+      weight: 0.4,
+      fillOpacity: 0.28
+    }}),
+    onEachFeature: (feat, layer) => {{
+      const p = feat.properties;
+      layer.bindTooltip(
+        `<b>${{p.id}}</b> (${{p.hub}})<br>Pop: ${{p.pop.toLocaleString()}} (${{Math.round(p.dens).toLocaleString()}}/km²)`,
+        {{ sticky: true }}
+      );
+    }}
+  }}).addTo(popGroup);
+
+  // 2. 500 m Walk Catchment Layer (OFF by default; dynamically swaps between Phase 1 & Full)
+  const catchmentGroup = L.layerGroup();
+  let catchmentLayer = null;
+  function rebuildCatchment(mode) {{
+    catchmentGroup.clearLayers();
+    const cfg = mode === "phase1" ? DATA.catchP1 : DATA.catchFull;
+    const label = mode === "phase1" ? "Phase 1 Starter 500 m Walk Catchment" : "Full Network 500 m Walk Catchment";
+    catchmentLayer = L.geoJSON(cfg.geom, {{
+      style: {{
+        fillColor: mode === "phase1" ? "#059669" : "#0d9488",
+        color: "#0f766e",
+        weight: 2.0,
+        fillOpacity: 0.26
+      }}
+    }}).bindTooltip(
+      `<b>${{label}}</b><br>${{cfg.pop.toLocaleString()}} residents (${{cfg.pct}}% of Sana'a • ${{cfg.area}} km²)`,
+      {{ sticky: true }}
+    );
+    catchmentLayer.addTo(catchmentGroup);
+  }}
+
+  // 3. Top 30 OD Reference (OFF by default)
+  const odGroup = L.layerGroup();
+  DATA.od.forEach((d) => {{
+    L.polyline(d.p, {{ color: "#475569", weight: 1.6, opacity: 0.55, dashArray: "5, 6" }})
+      .bindTooltip(`${{d.o}} → ${{d.d}}: ${{d.t.toLocaleString()}} trips/day`)
+      .addTo(odGroup);
+  }});
+
+  // 4. Proposed Trunk BRT Corridors
+  const routesGroup = L.layerGroup().addTo(map);
+  const routeLayers = DATA.routes.map((r) => {{
+    const casing = L.polyline(r.pts, {{ color: "#0f172a", weight: 8.2, opacity: 0.85 }}).addTo(routesGroup);
+    const line = L.polyline(r.pts, {{ color: r.c, weight: 4.8, opacity: 0.96 }}).addTo(routesGroup);
+    const phaseTag = r.phase === 1 ? "Phase 1 Starter" : "Phase 2 Expansion";
+    const popupHtml = `
+      <div style="font-family:sans-serif;min-width:250px;">
+        <div style="font-weight:800;font-size:14px;color:#0f172a;">${{r.id}}: ${{r.name}}</div>
+        <div style="font-size:11px;color:#059669;font-weight:700;margin-top:2px;">${{phaseTag}}</div>
+        <hr style="margin:5px 0;border:none;border-top:1px solid #e2e8f0;"/>
+        <b>Length:</b> ${{r.km}} km &nbsp;|&nbsp; <b>Stations:</b> ${{r.stops}} (avg ${{r.sp}} m)<br>
+        <b>Updated Run Time:</b> ${{r.rt}} min (25 km/h + 40s/stop)<br>
+        <b>Individual Catchment Demand:</b> ${{r.trips.toLocaleString()}} trips/day<br>
+        <b>Key Arterials:</b> ${{r.streets}}
+      </div>
+    `;
+    line.bindPopup(popupHtml, {{ maxWidth: 340 }});
+    line.bindTooltip(`${{r.id}} (${{phaseTag}}): ${{r.name}} — ${{r.km}} km, ${{r.stops}} stops`);
+    return {{ meta: r, casing, line }};
+  }});
+
+  // 5. BRT Stations
+  const stationsGroup = L.layerGroup().addTo(map);
+  const routeColorMap = Object.fromEntries(DATA.routes.map(r => [r.id, r.c]));
+  const stationMarkers = DATA.stations.map((s) => {{
+    const isHub = s.hub;
+    const col = routeColorMap[s.lines[0]] || "#0284c7";
+    const m = L.circleMarker([s.lat, s.lon], {{
+      radius: isHub ? 8.5 : (s.type === "terminus" ? 6.4 : 4.5),
+      color: isHub ? "#f59e0b" : "#0f172a",
+      weight: isHub ? 3.0 : 1.7,
+      fillColor: isHub ? "#0f172a" : col,
+      fillOpacity: 0.96
+    }});
+    const typeLbl = s.type.replace("_", " ");
+    const phaseLbl = s.phase === 1 ? "Phase 1 Starter" : "Phase 2 Expansion";
+    m.bindPopup(`
+      <div style="font-family:sans-serif;min-width:220px;">
+        <div style="font-weight:800;font-size:13px;">${{s.id}}: ${{s.name}}</div>
+        <hr style="margin:4px 0;border:none;border-top:1px solid #e2e8f0;"/>
+        <b>Phase:</b> ${{phaseLbl}}<br>
+        <b>Type:</b> ${{typeLbl}}${{isHub ? " / Transfer Hub" : ""}}<br>
+        <b>Serving Lines:</b> <b>${{s.lines.join(", ")}}</b><br>
+        <b>Corridor / Street:</b> ${{s.street}}
+      </div>
+    `, {{ maxWidth: 300 }});
+    m.bindTooltip(`${{s.name}} (${{s.lines.join(", ")}})`);
+    m.addTo(stationsGroup);
+    return {{ meta: s, marker: m }};
+  }});
+
+  // 6. Mandatory Civic Anchors
+  const anchorsGroup = L.layerGroup().addTo(map);
+  DATA.anchors.forEach((a) => {{
+    const starSvg = `<div style="display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:#0f172a;border:2px solid #facc15;box-shadow:0 2px 10px rgba(0,0,0,0.45);"><svg width="16" height="16" viewBox="0 0 24 24" fill="#facc15"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></div>`;
+    const linesTxt = a.lines.join(", ") || "Served";
+    L.marker([a.lat, a.lon], {{
+      icon: L.divIcon({{ html: starSvg, className: "", iconSize: [28, 28], iconAnchor: [14, 14] }}),
+      zIndexOffset: 500
+    }})
+      .bindPopup(`<b>★ ${{a.name}}</b><br>Zone: ${{a.zone}}<br>Serving Lines: <b>${{linesTxt}}</b>`)
+      .bindTooltip(`<span style="color:#fef08a;font-weight:700;">★ ${{a.short}}</span> (${{linesTxt}})`, {{
+        permanent: true, direction: "right", offset: [15, 0], className: "anchor-label"
+      }})
+      .addTo(anchorsGroup);
+  }});
+
+  L.control.layers(
+    {{ "OpenStreetMap (Light)": osmLight, "Dark Matter (CARTO)": cartoDark }},
+    {{
+      "Population Density Backdrop": popGroup,
+      "500 m Walk Catchment": catchmentGroup,
+      "Top 30 OD Desire Lines": odGroup,
+      "Proposed Trunk BRT Corridors": routesGroup,
+      "BRT Stations": stationsGroup,
+      "Mandatory Civic Anchors": anchorsGroup
+    }},
+    {{ collapsed: false }}
+  ).addTo(map);
+
+  // ------------------------------------------------------------------
+  // Interactive Phase Filter Controller
+  // ------------------------------------------------------------------
+  const btnP1 = document.getElementById("btn-phase1");
+  const btnFull = document.getElementById("btn-full");
+  const subEl = document.getElementById("phase-subtitle");
+  const kpiNet = document.getElementById("kpi-net");
+  const kpiCatch = document.getElementById("kpi-catch");
+  const kpiCapex = document.getElementById("kpi-capex");
+  const kpiHubs = document.getElementById("kpi-hubs");
+  const legendEl = document.getElementById("route-legend");
+
+  function setPhase(mode) {{
+    const isP1 = mode === "phase1";
+    btnP1.className = "phase-btn" + (isP1 ? " active-p1" : "");
+    btnFull.className = "phase-btn" + (!isP1 ? " active" : "");
+
+    const cfg = isP1 ? DATA.catchP1 : DATA.catchFull;
+    subEl.textContent = isP1
+      ? "Phase 1 Starter Spine (BRT-1 + BRT-4) • Actionable First Investment"
+      : "Full Network (Phase 1 + Phase 2) • 6 Cross-City Corridors";
+
+    kpiNet.textContent = `${{cfg.km}} km • ${{cfg.stations}} stops`;
+    kpiCatch.textContent = `${{cfg.pop.toLocaleString()}} (${{cfg.pct}}%)`;
+    kpiCapex.textContent = cfg.capex;
+    kpiHubs.textContent = isP1 ? `${{cfg.hubs}} Hub (BRT-1 × BRT-4)` : `${{cfg.hubs}} Transfer Hubs`;
+
+    // Swap 500 m walk catchment polygon dynamically
+    rebuildCatchment(mode);
+
+    // Style routes: highlight Phase 1, dim Phase 2 as faint dashed reference
+    routeLayers.forEach(({{ meta, casing, line }}) => {{
+      if (isP1 && meta.phase === 2) {{
+        casing.setStyle({{ opacity: 0.0 }});
+        line.setStyle({{ color: "#64748b", weight: 2.2, opacity: 0.28, dashArray: "6, 6" }});
+      }} else {{
+        casing.setStyle({{ opacity: 0.85 }});
+        line.setStyle({{ color: meta.c, weight: 4.8, opacity: 0.96, dashArray: null }});
+        casing.bringToFront();
+        line.bringToFront();
+      }}
+    }});
+
+    // Show only Phase 1 stations when in Phase 1 mode; show all 107 in Full mode
+    stationMarkers.forEach(({{ meta, marker }}) => {{
+      if (isP1 && meta.phase === 2) {{
+        if (stationsGroup.hasLayer(marker)) stationsGroup.removeLayer(marker);
+      }} else {{
+        if (!stationsGroup.hasLayer(marker)) stationsGroup.addLayer(marker);
+        const showAsHub = isP1 ? meta.p1_hub : meta.hub;
+        const col = routeColorMap[meta.lines[0]] || "#0284c7";
+        marker.setStyle({{
+          radius: showAsHub ? 8.5 : (meta.type === "terminus" ? 6.4 : 4.5),
+          color: showAsHub ? "#f59e0b" : "#0f172a",
+          weight: showAsHub ? 3.0 : 1.7,
+          fillColor: showAsHub ? "#0f172a" : col
+        }});
+      }}
+    }});
+
+    // Render route legend with Phase badges
+    legendEl.innerHTML = DATA.routes.map((r) => {{
+      const dim = isP1 && r.phase === 2;
+      const badge = r.phase === 1
+        ? `<span class="leg-badge">P1</span>`
+        : `<span class="leg-badge p2">P2</span>`;
+      return `
+        <div class="leg-item${{dim ? ' dimmed' : ''}}">
+          <span class="leg-bar" style="background:${{dim ? '#64748b' : r.c}};"></span>
+          ${{badge}}
+          <span><b>${{r.id}}</b> (${{r.km}} km, ${{r.stops}} stops, ${{Math.round(r.rt)}}m) — ${{r.name.slice(0, 28)}}</span>
+        </div>
+      `;
+    }}).join("");
+  }}
+
+  btnP1.addEventListener("click", () => setPhase("phase1"));
+  btnFull.addEventListener("click", () => setPhase("full"));
+  setPhase("full");
+}})();
+</script>
+</body>
+</html>
+"""
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -1099,7 +1301,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--output-catchment",
         type=Path,
         default=config.STATION_CATCHMENT_OUTPUT_PATH,
-        help="Output GeoJSON for dissolved 500 m walk catchment",
+        help="Output GeoJSON for dissolved full-network 500 m walk catchment",
+    )
+    parser.add_argument(
+        "--output-catchment-phase1",
+        type=Path,
+        default=config.STATION_CATCHMENT_PHASE1_OUTPUT_PATH,
+        help="Output GeoJSON for dissolved Phase 1 (BRT-1 + BRT-4) 500 m walk catchment",
     )
     parser.add_argument(
         "--output-map",
@@ -1209,17 +1417,19 @@ def main(argv: list[str] | None = None) -> int:
         )
     )
 
-    # Build stations GeoDataFrame
+    # Build stations GeoDataFrame (tagged with implementation phase 1 or 2)
     st_records: list[dict[str, Any]] = []
     st_geoms_metric: list[Point] = []
     for idx, st in enumerate(stations, start=1):
         lines_sorted = sorted(st.serving_lines)
         is_hub = len(lines_sorted) >= 2
+        st_phase = 1 if any(r in PHASE1_SET for r in lines_sorted) else 2
         st_records.append(
             {
                 "station_id": f"STN-{idx:03d}",
                 "station_name": st.station_name,
                 "station_type": st.station_type,
+                "phase": st_phase,
                 "serving_lines": json.dumps(lines_sorted),
                 "serving_lines_str": ", ".join(lines_sorted),
                 "serving_lines_count": len(lines_sorted),
@@ -1236,13 +1446,20 @@ def main(argv: list[str] | None = None) -> int:
     stations_wgs84["lon"] = np.round(stations_wgs84.geometry.x.to_numpy(), 6)
     stations_wgs84["lat"] = np.round(stations_wgs84.geometry.y.to_numpy(), 6)
 
-    # 4. Compute exact 500 m walk catchment via WorldPop zonal_stats
+    # 4. Compute exact 500 m walk catchments (Full Network & Phase 1 Starter) via WorldPop zonal_stats
     print(
-        f"[Catchment] Computing dissolved {args.catchment_radius_m:.0f} m walk catchment "
-        f"against {args.raster}..."
+        f"[Catchment] Computing dissolved {args.catchment_radius_m:.0f} m walk catchments "
+        f"(Full Network & Phase 1 Starter) against {args.raster}..."
     )
     catchment_wgs84, catchment_stats = compute_walk_catchment(
         stations_gdf_metric=stations_metric,
+        raster_path=args.raster,
+        zones_gdf=zones_wgs84,
+        radius_m=args.catchment_radius_m,
+    )
+    stations_p1_metric = stations_metric[stations_metric["phase"] == 1].copy()
+    catchment_p1_wgs84, catchment_p1_stats = compute_walk_catchment(
+        stations_gdf_metric=stations_p1_metric,
         raster_path=args.raster,
         zones_gdf=zones_wgs84,
         radius_m=args.catchment_radius_m,
@@ -1288,6 +1505,7 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     routes_updated = routes_wgs84.copy()
+    routes_updated["phase"] = [1 if str(r) in PHASE1_SET else 2 for r in routes_updated["route_id"]]
     routes_updated["station_count"] = station_counts_col
     routes_updated["avg_spacing_m"] = avg_spacings_col
     routes_updated["station_run_time_min"] = updated_runtimes_col
@@ -1295,46 +1513,57 @@ def main(argv: list[str] | None = None) -> int:
     # 6. Export GeoJSONs & updated interactive maps
     args.output_stations.parent.mkdir(parents=True, exist_ok=True)
     args.output_catchment.parent.mkdir(parents=True, exist_ok=True)
+    args.output_catchment_phase1.parent.mkdir(parents=True, exist_ok=True)
     args.output_map.parent.mkdir(parents=True, exist_ok=True)
 
     stations_wgs84.to_file(args.output_stations, driver="GeoJSON")
     catchment_wgs84.to_file(args.output_catchment, driver="GeoJSON")
+    catchment_p1_wgs84.to_file(args.output_catchment_phase1, driver="GeoJSON")
+    routes_updated.to_file(args.routes, driver="GeoJSON")
 
-    masterplan_map = build_masterplan_map(
+    masterplan_html = render_masterplan_html(
         zones_wgs84=zones_wgs84,
         od_df=od_df,
         routes_wgs84=routes_updated,
         stations_wgs84=stations_wgs84,
-        catchment_wgs84=catchment_wgs84,
+        catchment_full_wgs84=catchment_wgs84,
+        catchment_p1_wgs84=catchment_p1_wgs84,
         anchors_list=anchors_list,
-        catchment_stats=catchment_stats,
+        full_stats=catchment_stats,
+        p1_stats=catchment_p1_stats,
     )
-    masterplan_map.save(str(args.output_map))
+    args.output_map.write_text(masterplan_html, encoding="utf-8")
     if args.masterplan_map and args.masterplan_map != args.output_map:
         args.masterplan_map.parent.mkdir(parents=True, exist_ok=True)
-        masterplan_map.save(str(args.masterplan_map))
+        args.masterplan_map.write_text(masterplan_html, encoding="utf-8")
 
     # 7. Print terminal verification summary
     n_unique = len(stations_wgs84)
+    n_p1_stations = len(stations_p1_metric)
     n_transfer_hubs = int(stations_wgs84["is_transfer_hub"].sum())
     n_anchors = int((stations_wgs84["station_type"] == "civic_anchor").sum())
     n_termini = int((stations_wgs84["station_type"] == "terminus").sum())
 
     print("\n" + "=" * 96)
-    print("STAGE 4 SUMMARY: DATA-DRIVEN BRT STATIONS & 500 m WALK-CATCHMENT ANALYSIS")
+    print("STAGE 4 SUMMARY: DATA-DRIVEN BRT STATIONS & PHASED 500 m WALK-CATCHMENT ANALYSIS")
     print("=" * 96)
     print(
         f"Total unique stations           : {n_unique} "
-        f"(Transfer hubs: {n_transfer_hubs}, Civic anchors: {n_anchors}, Termini: {n_termini})"
+        f"(Phase 1: {n_p1_stations}, Transfer hubs: {n_transfer_hubs}, Civic anchors: {n_anchors}, Termini: {n_termini})"
     )
-    print(f"Dissolved 500 m catchment area  : {catchment_stats['area_km2']:.2f} km²")
     print(
-        f"Population within 500 m walk    : {catchment_stats['population_covered']:,.0f} / "
+        f"Phase 1 (BRT-1+4) 500 m walk    : {catchment_p1_stats['population_covered']:,.0f} / "
+        f"{catchment_p1_stats['city_population']:,.0f} residents "
+        f"({catchment_p1_stats['pop_coverage_pct']:.1f}% of Sana'a, {catchment_p1_stats['area_km2']:.2f} km²)"
+    )
+    print(
+        f"Full Network 500 m walk         : {catchment_stats['population_covered']:,.0f} / "
         f"{catchment_stats['city_population']:,.0f} residents "
-        f"({catchment_stats['pop_coverage_pct']:.1f}% of Sana'a)"
+        f"({catchment_stats['pop_coverage_pct']:.1f}% of Sana'a, {catchment_stats['area_km2']:.2f} km²)"
     )
     print(f"Saved stations GeoJSON          : {args.output_stations}")
-    print(f"Saved 500 m catchment GeoJSON   : {args.output_catchment}")
+    print(f"Saved full catchment GeoJSON    : {args.output_catchment}")
+    print(f"Saved Phase 1 catchment GeoJSON : {args.output_catchment_phase1}")
     print(f"Updated interactive map         : {args.output_map}")
     if args.masterplan_map and args.masterplan_map != args.output_map:
         print(f"Saved masterplan map copy       : {args.masterplan_map}")

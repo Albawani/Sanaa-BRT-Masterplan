@@ -29,6 +29,7 @@ PROPOSED_ROUTES_OUTPUT_PATH = OUTPUTS_DIR / "proposed_routes.geojson"
 PROPOSED_ROUTES_MAP_OUTPUT_PATH = OUTPUTS_DIR / "proposed_routes_map.html"
 PROPOSED_STATIONS_OUTPUT_PATH = OUTPUTS_DIR / "proposed_stations.geojson"
 STATION_CATCHMENT_OUTPUT_PATH = OUTPUTS_DIR / "station_catchment_500m.geojson"
+STATION_CATCHMENT_PHASE1_OUTPUT_PATH = OUTPUTS_DIR / "station_catchment_phase1_500m.geojson"
 MASTERPLAN_MAP_OUTPUT_PATH = OUTPUTS_DIR / "sanaa_brt_masterplan.html"
 GTFS_OUTPUT_PATH = OUTPUTS_DIR / "sanaa_brt_gtfs.zip"
 LIVE_SIM_HTML_OUTPUT_PATH = OUTPUTS_DIR / "sanaa_brt_live_sim.html"
@@ -250,6 +251,7 @@ GTFS_LINE_HEADWAYS_MIN: dict[str, dict[str, int]] = {
 }
 GTFS_TERMINAL_LAYOVER_MIN = 10.0  # Round-trip terminal recovery/layover time (minutes)
 GTFS_FLEET_SPARE_RATIO = 0.15     # 15% maintenance & operational spare fleet ratio
+PHASE1_ROUTES = ("BRT-1", "BRT-4")  # Phase 1 Starter Spine (28.2 km)
 
 # ---------------------------------------------------------------------------
 # Stage 7: Live BRT Operations & Capacity Simulation Parameters

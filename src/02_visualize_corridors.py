@@ -78,18 +78,22 @@ def create_demand_map(
         tiles=None,
         control_scale=True,
     )
+    # Optional secondary dark basemap (added first with show=False)
     folium.TileLayer(
         tiles="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
         attr="&copy; OpenStreetMap contributors &copy; CARTO",
         name="Dark Matter (CARTO)",
         subdomains="abcd",
         max_zoom=20,
-        show=True,
-    ).add_to(m)
-    folium.TileLayer(
-        tiles="OpenStreetMap",
-        name="OpenStreetMap (Light)",
         show=False,
+    ).add_to(m)
+    # Default active basemap: OpenStreetMap (Light)
+    folium.TileLayer(
+        tiles="https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+        attr="&copy; <a href='https://www.openstreetmap.org/copyright'>OpenStreetMap</a> contributors",
+        name="OpenStreetMap (Light)",
+        max_zoom=19,
+        show=True,
     ).add_to(m)
 
     # ------------------------------------------------------------------
@@ -103,7 +107,7 @@ def create_demand_map(
         vmin_density = 0.0
 
     density_cmap = cm.LinearColormap(
-        colors=["#1b1f3b", "#4c2a85", "#9d2f70", "#e35d3b", "#f9d66b"],
+        colors=["#fef3c7", "#fdba74", "#f97316", "#dc2626", "#7f1d1d"],
         vmin=vmin_density,
         vmax=vmax_density,
         caption="Population Density (residents / km²)",
@@ -142,14 +146,14 @@ def create_demand_map(
             "fillColor": density_cmap(
                 min(max(float(feat["properties"]["pop_density_km2"]), vmin_density), vmax_density)
             ),
-            "color": "#384152",
-            "weight": 0.6,
-            "fillOpacity": 0.62,
+            "color": "#64748b",
+            "weight": 0.5,
+            "fillOpacity": 0.45,
         },
         highlight_function=lambda _: {
             "weight": 2.0,
-            "color": "#ffffff",
-            "fillOpacity": 0.80,
+            "color": "#0f172a",
+            "fillOpacity": 0.65,
         },
         tooltip=folium.GeoJsonTooltip(
             fields=[
@@ -197,7 +201,7 @@ def create_demand_map(
         trip_span = max(max_trips - min_trips, 1e-6)
 
         od_cmap = cm.LinearColormap(
-            colors=["#00d4ff", "#00f5a0", "#ffd166", "#ff4d6d"],
+            colors=["#0284c7", "#4f46e5", "#c026d3", "#be123c"],
             vmin=min_trips,
             vmax=max(max_trips, min_trips + 1.0),
             caption="Top OD Corridor Volume (daily trips)",
@@ -281,10 +285,10 @@ def create_demand_map(
             folium.CircleMarker(
                 location=[float(row["centroid_lat"]), float(row["centroid_lon"])],
                 radius=radius,
-                color="#ffffff",
-                weight=1.4,
+                color="#0f172a",
+                weight=1.6,
                 fill=True,
-                fill_color="#38bdf8",
+                fill_color="#0284c7",
                 fill_opacity=0.88,
                 tooltip=f"Hub #{rank}: {row['top_poi']} (weight {w:,.1f})",
                 popup=folium.Popup(popup_html, max_width=300),

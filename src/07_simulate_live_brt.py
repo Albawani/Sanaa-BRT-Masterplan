@@ -160,9 +160,10 @@ def compute_shortest_transit_paths(
         best_times[(o, d)] = tt
 
     # Identify shared transfer stations (served by >= 2 distinct routes)
+    pattern_by_idx = {p["pattern_idx"]: p for p in patterns}
     transfer_stops: list[str] = []
     for sid, p_list in stop_to_patterns.items():
-        routes_here = {patterns[p_idx]["route_id"] for p_idx, _ in p_list}
+        routes_here = {pattern_by_idx[p_idx]["route_id"] for p_idx, _ in p_list}
         if len(routes_here) >= 2:
             transfer_stops.append(sid)
 
@@ -174,7 +175,7 @@ def compute_shortest_transit_paths(
         outbound: list[tuple[str, int, str, float]] = []
 
         for p_idx, h_pos in p_entries:
-            p = patterns[p_idx]
+            p = pattern_by_idx[p_idx]
             rid = p["route_id"]
             stops = p["stops"]
             rel_arr = p["rel_arr"]
@@ -537,12 +538,14 @@ def build_compact_dashboard_payload(
     stations_gdf: gpd.GeoDataFrame,
     patterns: list[dict[str, Any]],
     sim_res: dict[str, Any],
+    sim_p1_res: dict[str, Any],
     anchors_list: list[dict[str, Any]],
     mode_share: float,
     vehicle_capacity: int,
 ) -> dict[str, Any]:
     """Assemble ultra-compact JSON payload (5-decimal coords, short keys) for the HTML dashboard."""
-    # Routes metadata (including configured peak/off-peak headways for HUD display)
+    # Routes metadata (including configured peak/off-peak headways & phase)
+    phase1_set = set(config.PHASE1_ROUTES)
     route_list: list[dict[str, Any]] = []
     for _, r in routes_df.sort_values("route_id").iterrows():
         rid = str(r["route_id"])
@@ -557,6 +560,7 @@ def build_compact_dashboard_payload(
                 "name": str(r["route_long_name"]),
                 "c": col,
                 "hw": f"{hw['peak']}m/{hw['offpeak']}m",
+                "ph": 1 if rid in phase1_set else 2,
             }
         )
 
@@ -585,11 +589,13 @@ def build_compact_dashboard_payload(
         lines_str = ""
         st_type = "standard"
         is_hub = False
+        st_phase = 2
         if not st_extra.empty and sid in st_extra.index:
             erow = st_extra.loc[sid]
             lines_str = str(erow.get("serving_lines_str", ""))
             st_type = str(erow.get("station_type", "standard"))
             is_hub = bool(erow.get("is_transfer_hub", False))
+            st_phase = 1 if any(r in lines_str for r in config.PHASE1_ROUTES) else 2
         station_list.append(
             {
                 "id": sid,
@@ -599,7 +605,9 @@ def build_compact_dashboard_payload(
                 "l": lines_str,
                 "t": st_type,
                 "h": 1 if is_hub else 0,
+                "ph": st_phase,
                 "pk": int(sim_res["station_peak_queue"][idx]),
+                "pk1": int(sim_p1_res["station_peak_queue"][idx]),
             }
         )
 
@@ -630,6 +638,15 @@ def build_compact_dashboard_payload(
         for a in anchors_list
     ]
 
+    # Map Phase 1 per-line load frames into full 6-route slot indices so JS reads identically
+    p1_route_slots = [route_id_to_idx[rid] for rid in sim_p1_res["route_ids"]]
+    p1_line_frames_aligned: list[list[int]] = []
+    for frame in sim_p1_res["line_load_frames"]:
+        full_row = [0] * len(route_list)
+        for local_i, global_ri in enumerate(p1_route_slots):
+            full_row[global_ri] = frame[local_i]
+        p1_line_frames_aligned.append(full_row)
+
     return {
         "meta": {
             "cap": vehicle_capacity,
@@ -645,6 +662,12 @@ def build_compact_dashboard_payload(
         "K": sim_res["kpi_frames"],
         "L": sim_res["line_load_frames"],
         "Q": sim_res["station_sparse_frames"],
+        "P1": {
+            "T": sim_p1_res["compact_trips"],
+            "K": sim_p1_res["kpi_frames"],
+            "L": p1_line_frames_aligned,
+            "Q": sim_p1_res["station_sparse_frames"],
+        },
         "A": compact_anchors,
     }
 
@@ -700,6 +723,20 @@ def render_live_dashboard_html(payload: dict[str, Any]) -> str:
   .hud-header {{ display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }}
   .hud-title {{ font-size: 15px; font-weight: 700; letter-spacing: 0.2px; line-height: 1.25; }}
   .hud-sub {{ font-size: 11px; color: var(--muted); margin-top: 2px; }}
+
+  /* Network Phase Toggle */
+  .phase-bar {{
+    display: flex; gap: 5px; background: rgba(15, 23, 42, 0.9);
+    border: 1px solid var(--border); border-radius: 8px; padding: 3px;
+  }}
+  .ph-btn {{
+    flex: 1; border: none; border-radius: 6px; padding: 6px 8px;
+    font-size: 11.5px; font-weight: 700; cursor: pointer;
+    background: transparent; color: var(--muted); transition: all 0.15s;
+  }}
+  .ph-btn:hover {{ color: #ffffff; background: rgba(51, 65, 85, 0.6); }}
+  .ph-btn.active-full {{ background: #0284c7; color: #ffffff; }}
+  .ph-btn.active-p1 {{ background: #059669; color: #ffffff; }}
 
   /* Digital Clock & Period Badge */
   .clock-row {{
@@ -829,8 +866,8 @@ def render_live_dashboard_html(payload: dict[str, Any]) -> str:
   }}
   .bus-dot {{
     width: 13px; height: 13px; border-radius: 50%;
-    border: 2px solid #ffffff;
-    box-shadow: 0 1px 5px rgba(0, 0, 0, 0.8);
+    border: 2px solid #0f172a;
+    box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.95), 0 1px 5px rgba(0, 0, 0, 0.55);
     transition: background-color 0.15s;
   }}
   .bus-full {{
@@ -869,6 +906,11 @@ def render_live_dashboard_html(payload: dict[str, Any]) -> str:
         <div class="hud-title">Sana'a Tier-1 BRT Live Operations</div>
         <div class="hud-sub" id="meta-sub">Loading simulation...</div>
       </div>
+    </div>
+
+    <div class="phase-bar">
+      <button id="ph-p1-btn" class="ph-btn">Phase 1 Starter (BRT-1+4)</button>
+      <button id="ph-full-btn" class="ph-btn active-full">Full Network (6 Lines)</button>
     </div>
 
     <div class="clock-row">
@@ -957,16 +999,17 @@ const SIM = {payload_json};
     `${{SIM.meta.ms}}% Mode Share • ${{CAP}} pax/bus • ${{SIM.T.length.toLocaleString()}} daily trips`;
 
   // ------------------------------------------------------------------
-  // 1. Initialize Leaflet Map & Basemaps
+  // 1. Initialize Leaflet Map & Basemaps (Default: OpenStreetMap Light)
   // ------------------------------------------------------------------
   const map = L.map("map", {{ zoomControl: true, preferCanvas: true }}).setView([15.355, 44.205], 12);
 
+  const lightTiles = L.tileLayer("https://tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png", {{
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    maxZoom: 19
+  }}).addTo(map);
   const darkTiles = L.tileLayer("https://{{s}}.basemaps.cartocdn.com/dark_all/{{z}}/{{x}}/{{y}}{{r}}.png", {{
     attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
     subdomains: "abcd", maxZoom: 20
-  }}).addTo(map);
-  const lightTiles = L.tileLayer("https://{{s}}.tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png", {{
-    attribution: "&copy; OpenStreetMap contributors", maxZoom: 19
   }});
 
   const routesGroup = L.layerGroup().addTo(map);
@@ -975,7 +1018,7 @@ const SIM = {payload_json};
   const anchorsGroup = L.layerGroup().addTo(map);
 
   L.control.layers(
-    {{ "Dark Matter (CARTO)": darkTiles, "OpenStreetMap (Light)": lightTiles }},
+    {{ "OpenStreetMap (Light)": lightTiles, "Dark Matter (CARTO)": darkTiles }},
     {{
       "BRT Corridors": routesGroup,
       "BRT Stations (Queue-Sized)": stationsGroup,
@@ -985,17 +1028,19 @@ const SIM = {payload_json};
     {{ collapsed: true }}
   ).addTo(map);
 
-  // Draw the 6 BRT corridors using outbound shapes
+  // Draw the 6 BRT corridors using outbound shapes (keep refs for phase filtering)
   const allBounds = [];
+  const corridorLayers = [];
   SIM.R.forEach((r) => {{
     const sh = SIM.SH[r.id + "_OUT"];
     if (!sh) return;
     const latlngs = sh.map(pt => [pt[0], pt[1]]);
     latlngs.forEach(ll => allBounds.push(ll));
-    L.polyline(latlngs, {{ color: "#0b1120", weight: 7, opacity: 0.7 }}).addTo(routesGroup);
-    L.polyline(latlngs, {{ color: r.c, weight: 3.6, opacity: 0.78 }})
+    const casing = L.polyline(latlngs, {{ color: "#0f172a", weight: 7.5, opacity: 0.82 }}).addTo(routesGroup);
+    const line = L.polyline(latlngs, {{ color: r.c, weight: 4.0, opacity: 0.92 }})
       .bindTooltip(`${{r.id}}: ${{r.name}}`)
       .addTo(routesGroup);
+    corridorLayers.push({{ meta: r, casing, line }});
   }});
   if (allBounds.length > 0) map.fitBounds(allBounds, {{ padding: [24, 24] }});
 
@@ -1016,10 +1061,14 @@ const SIM = {payload_json};
   let openStationIdx = null;
   let openBusTripIdx = null;
 
+  let activePhase = "full"; // "full" | "phase1"
+  function activeDS() {{ return activePhase === "phase1" ? SIM.P1 : SIM; }}
+
   function stationPopupHtml(idx) {{
     const s = SIM.ST[idx];
     const q = curStationQueue[idx];
     const den = curStationDenied[idx];
+    const pk = activePhase === "phase1" ? s.pk1 : s.pk;
     const qColor = q >= 80 ? "#ef4444" : (q >= 30 ? "#f59e0b" : "#22c55e");
     return `
       <div class="pop-title">${{s.id}}: ${{s.n}}</div>
@@ -1027,7 +1076,7 @@ const SIM = {payload_json};
       <div class="pop-row"><b>Serving Lines:</b> ${{s.l || "—"}}</div>
       <div class="pop-row"><b>Type:</b> ${{s.t.replace("_", " ")}}</div>
       <div class="pop-row"><b>Currently Waiting:</b> <b style="color:${{qColor}};">${{q.toLocaleString()}} pax</b></div>
-      <div class="pop-row"><b>Peak Queue Today:</b> ${{s.pk.toLocaleString()}} pax</div>
+      <div class="pop-row"><b>Peak Queue Today:</b> ${{pk.toLocaleString()}} pax</div>
       <div class="pop-row"><b>Cumulative Denied Boardings:</b> <b style="color:#fca5a5;">${{den.toLocaleString()}}</b></div>
     `;
   }}
@@ -1035,10 +1084,10 @@ const SIM = {payload_json};
   const stationMarkers = SIM.ST.map((s, idx) => {{
     const m = L.circleMarker([s.lat, s.lon], {{
       radius: s.h ? 6.5 : 4.2,
-      color: s.h ? "#facc15" : "#e2e8f0",
-      weight: s.h ? 2.2 : 1.3,
-      fillColor: "#0f172a",
-      fillOpacity: 0.9
+      color: s.h ? "#f59e0b" : "#0f172a",
+      weight: s.h ? 2.4 : 1.5,
+      fillColor: "#ffffff",
+      fillOpacity: 0.92
     }}).addTo(stationsGroup);
     m.bindPopup(() => stationPopupHtml(idx), {{ maxWidth: 280 }});
     m.on("popupopen", () => {{ openStationIdx = idx; }});
@@ -1062,6 +1111,8 @@ const SIM = {payload_json};
     `;
     lineBarsWrap.appendChild(row);
     return {{
+      row,
+      phase: r.ph,
       txt: row.querySelector(".lf-txt"),
       fill: row.querySelector(".bar-fill")
     }};
@@ -1092,8 +1143,9 @@ const SIM = {payload_json};
     return "#22c55e";
   }}
 
-  // Precompute trip end times for fast active filtering
-  const tripEndSec = SIM.T.map(t => t[1] + SIM.P[t[0]].dur);
+  // Precompute trip end times for both Full and Phase 1 datasets
+  const tripEndFull = SIM.T.map(t => t[1] + SIM.P[t[0]].dur);
+  const tripEndP1 = SIM.P1.T.map(t => t[1] + SIM.P[t[0]].dur);
   const activeBusMarkers = new Map(); // tripIdx -> {{ marker, state }}
 
   function busPopupHtml(tripIdx) {{
@@ -1146,7 +1198,9 @@ const SIM = {payload_json};
   }}
 
   function updateMinuteTelemetry(minIdx) {{
-    const k = SIM.K[minIdx];
+    const ds = activeDS();
+    const isP1 = activePhase === "phase1";
+    const k = ds.K[minIdx];
     kpiBuses.textContent = k[0].toLocaleString();
     kpiOnboard.textContent = k[1].toLocaleString();
     kpiWaiting.textContent = k[2].toLocaleString();
@@ -1168,20 +1222,22 @@ const SIM = {payload_json};
       periodEl.textContent = "Off-Peak"; periodEl.className = "period-badge period-off";
     }}
 
-    // Per-line load bars
-    const lfArr = SIM.L[minIdx];
+    // Per-line load bars (show only Phase 1 lines when toggled to Phase 1)
+    const lfArr = ds.L[minIdx];
     for (let ri = 0; ri < SIM.R.length; ri++) {{
+      const el = lineBarEls[ri];
+      el.row.style.display = (isP1 && el.phase === 2) ? "none" : "";
       const pct = lfArr[ri] || 0;
       const col = pct > 85 ? "#ef4444" : (pct >= 50 ? "#f59e0b" : "#22c55e");
-      lineBarEls[ri].txt.textContent = `${{pct}}%`;
-      lineBarEls[ri].fill.style.width = `${{Math.min(pct, 100)}}%`;
-      lineBarEls[ri].fill.style.background = col;
+      el.txt.textContent = `${{pct}}%`;
+      el.fill.style.width = `${{Math.min(pct, 100)}}%`;
+      el.fill.style.background = col;
     }}
 
     // Update station waiting queues & denied counts from sparse frame
     curStationQueue.fill(0);
     curStationDenied.fill(0);
-    const sp = SIM.Q[minIdx];
+    const sp = ds.Q[minIdx];
     for (let i = 0; i < sp.length; i += 3) {{
       curStationQueue[sp[i]] = sp[i + 1];
       curStationDenied[sp[i]] = sp[i + 2];
@@ -1190,19 +1246,20 @@ const SIM = {payload_json};
     // Update station marker sizes/colors & collect Top 5 crowded stations
     const topList = [];
     for (let sIdx = 0; sIdx < SIM.ST.length; sIdx++) {{
+      const s = SIM.ST[sIdx];
+      if (isP1 && s.ph === 2) continue;
       const q = curStationQueue[sIdx];
       const den = curStationDenied[sIdx];
-      const s = SIM.ST[sIdx];
-      const baseR = s.h ? 6.0 : 3.8;
+      const baseR = s.h ? 6.0 : 4.0;
       const r = q > 0 ? Math.min(15.5, baseR + Math.sqrt(q) * 0.72) : baseR;
-      let fillCol = "#0f172a";
-      let strokeCol = s.h ? "#facc15" : "#cbd5e1";
+      let fillCol = "#ffffff";
+      let strokeCol = s.h ? "#f59e0b" : "#0f172a";
       if (q >= 80) {{
-        fillCol = "#ef4444"; strokeCol = "#fef08a";
+        fillCol = "#ef4444"; strokeCol = "#0f172a";
       }} else if (q >= 30) {{
-        fillCol = "#f59e0b"; strokeCol = "#ffffff";
+        fillCol = "#f59e0b"; strokeCol = "#0f172a";
       }} else if (q >= 10) {{
-        fillCol = "#38bdf8"; strokeCol = s.h ? "#facc15" : "#e2e8f0";
+        fillCol = "#0284c7"; strokeCol = "#0f172a";
       }}
       stationMarkers[sIdx].setStyle({{ radius: r, fillColor: fillCol, color: strokeCol }});
       if (q > 0 || den > 0) topList.push({{ idx: sIdx, q, den }});
@@ -1246,7 +1303,11 @@ const SIM = {payload_json};
     clockEl.textContent = formatClock(curSec);
     scrubberEl.value = (curSec / 60).toFixed(2);
 
-    const minIdx = Math.max(0, Math.min(SIM.K.length - 1, Math.floor(curSec / 60) - SIM.meta.sMin));
+    const ds = activeDS();
+    const tripsArr = ds.T;
+    const endArr = activePhase === "phase1" ? tripEndP1 : tripEndFull;
+
+    const minIdx = Math.max(0, Math.min(ds.K.length - 1, Math.floor(curSec / 60) - SIM.meta.sMin));
     if (minIdx !== lastMinuteIdx) {{
       lastMinuteIdx = minIdx;
       updateMinuteTelemetry(minIdx);
@@ -1254,11 +1315,11 @@ const SIM = {payload_json};
 
     // Smoothly interpolate all active buses at exact timestamp curSec
     const seen = new Set();
-    for (let ti = 0; ti < SIM.T.length; ti++) {{
-      const trip = SIM.T[ti];
+    for (let ti = 0; ti < tripsArr.length; ti++) {{
+      const trip = tripsArr[ti];
       const startS = trip[1];
-      if (startS > curSec) break; // Trips sorted by start_sec
-      if (tripEndSec[ti] < curSec) continue;
+      if (startS > curSec) break;
+      if (endArr[ti] < curSec) continue;
 
       seen.add(ti);
       const p = SIM.P[trip[0]];
@@ -1327,8 +1388,59 @@ const SIM = {payload_json};
   }}
 
   // ------------------------------------------------------------------
-  // 6. Playback Animation Loop & Controls (Starts at 08:00 AM Peak)
+  // 6. Phase Toggle & Playback Animation Loop (Starts at 08:00 AM Peak)
   // ------------------------------------------------------------------
+  const phP1Btn = document.getElementById("ph-p1-btn");
+  const phFullBtn = document.getElementById("ph-full-btn");
+
+  function setSimPhase(mode) {{
+    activePhase = mode;
+    const isP1 = mode === "phase1";
+    phP1Btn.className = "ph-btn" + (isP1 ? " active-p1" : "");
+    phFullBtn.className = "ph-btn" + (!isP1 ? " active-full" : "");
+
+    const tripCnt = activeDS().T.length;
+    document.getElementById("meta-sub").textContent = isP1
+      ? `Phase 1 Starter (BRT-1 + BRT-4) • ${{CAP}} pax/bus • ${{tripCnt.toLocaleString()}} daily trips`
+      : `${{SIM.meta.ms}}% Mode Share • ${{CAP}} pax/bus • ${{tripCnt.toLocaleString()}} daily trips`;
+
+    // Clear active bus markers so IDs don't collide across datasets
+    for (const entry of activeBusMarkers.values()) {{
+      busesGroup.removeLayer(entry.marker);
+    }}
+    activeBusMarkers.clear();
+    openBusTripIdx = null;
+
+    // Show/hide corridors & stations cleanly by phase
+    corridorLayers.forEach(({{ meta, casing, line }}) => {{
+      const show = !isP1 || meta.ph === 1;
+      if (show) {{
+        if (!routesGroup.hasLayer(casing)) routesGroup.addLayer(casing);
+        if (!routesGroup.hasLayer(line)) routesGroup.addLayer(line);
+      }} else {{
+        if (routesGroup.hasLayer(casing)) routesGroup.removeLayer(casing);
+        if (routesGroup.hasLayer(line)) routesGroup.removeLayer(line);
+      }}
+    }});
+
+    SIM.ST.forEach((s, idx) => {{
+      const show = !isP1 || s.ph === 1;
+      const m = stationMarkers[idx];
+      if (show) {{
+        if (!stationsGroup.hasLayer(m)) stationsGroup.addLayer(m);
+      }} else {{
+        if (stationsGroup.hasLayer(m)) stationsGroup.removeLayer(m);
+        if (openStationIdx === idx) openStationIdx = null;
+      }}
+    }});
+
+    lastMinuteIdx = -1;
+    renderFrame(simSec);
+  }}
+
+  phP1Btn.addEventListener("click", () => setSimPhase("phase1"));
+  phFullBtn.addEventListener("click", () => setSimPhase("full"));
+
   let simSec = 8 * 3600;
   let playing = true;
   let speed = 30; // 30x = 30 sim-seconds per real second
@@ -1376,7 +1488,7 @@ const SIM = {payload_json};
     requestAnimationFrame(tick);
   }}
 
-  renderFrame(simSec);
+  setSimPhase("full");
   requestAnimationFrame(tick);
 }})();
 </script>
@@ -1501,9 +1613,9 @@ def main(argv: list[str] | None = None) -> int:
         f"(mode share={args.mode_share*100:.0f}%)."
     )
 
-    # 3. Run full-day capacity-constrained FIFO event simulation
+    # 3. Run full-day capacity-constrained FIFO event simulation (Full Network + Phase 1 Starter)
     print(
-        f"[Sim] Simulating {len(gtfs['trips.txt']):,} GTFS trips (06:00-23:00, "
+        f"[Sim] Simulating Full Network ({len(gtfs['trips.txt']):,} GTFS trips, 06:00-23:00, "
         f"capacity={args.capacity} pax/bus)..."
     )
     sim_res = run_capacity_simulation(
@@ -1516,6 +1628,39 @@ def main(argv: list[str] | None = None) -> int:
         vehicle_capacity=args.capacity,
     )
 
+    # Phase 1 Starter Simulation (BRT-1 + BRT-4 only, sharing global pattern & stop indices)
+    phase1_set = set(config.PHASE1_ROUTES)
+    p1_patterns = [p for p in patterns if p["route_id"] in phase1_set]
+    p1_itineraries = compute_shortest_transit_paths(p1_patterns)
+    p1_stations_metric = stations_metric[
+        stations_metric["serving_lines_str"].astype(str).apply(lambda s: any(r in s for r in phase1_set))
+    ].copy()
+    p1_arrivals_by_min, p1_demand_summary = map_od_demand_to_station_arrivals(
+        zones_metric=zones_metric,
+        stations_metric=p1_stations_metric,
+        od_df=od_df,
+        itineraries=p1_itineraries,
+        mode_share=args.mode_share,
+        max_access_m=args.max_access_m,
+        seed=args.seed,
+    )
+    p1_trips_df = gtfs["trips.txt"][gtfs["trips.txt"]["route_id"].isin(phase1_set)].copy()
+    p1_trip_ids = set(p1_trips_df["trip_id"].astype(str))
+    p1_st_df = gtfs["stop_times.txt"][gtfs["stop_times.txt"]["trip_id"].astype(str).isin(p1_trip_ids)].copy()
+    print(
+        f"[Sim] Simulating Phase 1 Starter ({', '.join(config.PHASE1_ROUTES)}: "
+        f"{len(p1_trips_df):,} GTFS trips, {p1_demand_summary['total_simulated_pax']:,.0f} daily pax)..."
+    )
+    sim_p1_res = run_capacity_simulation(
+        trips_df=p1_trips_df,
+        stop_times_df=p1_st_df,
+        stops_df=gtfs["stops.txt"],
+        patterns=patterns,
+        pattern_key_to_idx=pattern_key_to_idx,
+        arrivals_by_min=p1_arrivals_by_min,
+        vehicle_capacity=args.capacity,
+    )
+
     # 4. Build compact JSON payload & render self-contained HTML dashboard
     payload = build_compact_dashboard_payload(
         routes_df=gtfs["routes.txt"],
@@ -1524,6 +1669,7 @@ def main(argv: list[str] | None = None) -> int:
         stations_gdf=stations_gdf,
         patterns=patterns,
         sim_res=sim_res,
+        sim_p1_res=sim_p1_res,
         anchors_list=anchors_list,
         mode_share=args.mode_share,
         vehicle_capacity=args.capacity,
@@ -1541,18 +1687,24 @@ def main(argv: list[str] | None = None) -> int:
     am_peak_active = max(sim_res["kpi_frames"][i][0] for i in range(60, 240))
     pm_peak_active = max(sim_res["kpi_frames"][i][0] for i in range(540, 780))
 
+    p1_peak_buses = max(k[0] for k in sim_p1_res["kpi_frames"])
+    p1_sim_pax = int(p1_demand_summary["total_simulated_pax"])
+    p1_completed = sim_p1_res["total_completed"]
+    p1_denied = sim_p1_res["total_denied"]
+
     print("\n" + "=" * 92)
     print("STAGE 7 SUMMARY: SANA'A LIVE BRT OPERATIONS & CAPACITY SIMULATION")
     print("=" * 92)
     print(f"BRT Mode Share / Capacity       : {args.mode_share * 100:.1f}% / {args.capacity} pax per articulated bus")
-    print(f"Scheduled GTFS daily trips      : {len(gtfs['trips.txt']):,}")
-    print(f"Peak active buses on road       : {peak_active_buses} (AM peak: {am_peak_active}, PM peak: {pm_peak_active})")
-    print(f"Total simulated BRT passengers  : {total_sim_pax:,}")
+    print(f"Full Network Trips / Peak Buses : {len(gtfs['trips.txt']):,} trips | {peak_active_buses} peak active buses (AM:{am_peak_active}, PM:{pm_peak_active})")
     print(
-        f"Total completed passenger trips : {completed:,} "
-        f"({100.0 * completed / max(total_sim_pax, 1):.1f}% completion)"
+        f"Full Network Riders / Denied    : {completed:,} / {total_sim_pax:,} completed "
+        f"({100.0 * completed / max(total_sim_pax, 1):.1f}%) | {denied:,} denied events"
     )
-    print(f"Total denied boardings (events) : {denied:,}")
+    print(
+        f"Phase 1 (BRT-1+4) Trips / Buses : {len(p1_trips_df):,} trips | {p1_peak_buses} peak active buses | "
+        f"{p1_completed:,} / {p1_sim_pax:,} completed ({p1_denied:,} denied events)"
+    )
     print(f"Dashboard HTML saved            : {args.output} ({file_size_kb:.1f} KB / {file_size_kb / 1024.0:.2f} MB)")
 
     print("\nPer-Line Peak-Hour Load Factor & Ridership (AM 07-10 & PM 15-19):")

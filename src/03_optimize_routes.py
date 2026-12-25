@@ -1508,18 +1508,22 @@ def create_proposed_routes_map(
         tiles=None,
         control_scale=True,
     )
+    # Optional secondary dark basemap
     folium.TileLayer(
         tiles="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
         attr="&copy; OpenStreetMap contributors &copy; CARTO",
         name="Dark Matter (CARTO)",
         subdomains="abcd",
         max_zoom=20,
-        show=True,
-    ).add_to(m)
-    folium.TileLayer(
-        tiles="OpenStreetMap",
-        name="OpenStreetMap (Light)",
         show=False,
+    ).add_to(m)
+    # Default active basemap: OpenStreetMap (Light)
+    folium.TileLayer(
+        tiles="https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+        attr="&copy; <a href='https://www.openstreetmap.org/copyright'>OpenStreetMap</a> contributors",
+        name="OpenStreetMap (Light)",
+        max_zoom=19,
+        show=True,
     ).add_to(m)
 
     # 1. Population Density Backdrop
@@ -1527,7 +1531,7 @@ def create_proposed_routes_map(
     vmax_density = max(float(np.percentile(density_vals, 95)) if len(density_vals) else 1000.0, 1.0)
     vmin_density = min(float(density_vals.min()) if len(density_vals) else 0.0, vmax_density - 1e-3)
     density_cmap = cm.LinearColormap(
-        colors=["#0f172a", "#312e81", "#6d28d9", "#c2410c", "#facc15"],
+        colors=["#fef3c7", "#fdba74", "#f97316", "#dc2626", "#7f1d1d"],
         vmin=vmin_density,
         vmax=vmax_density,
         caption="Population Density (residents / km²)",
@@ -1541,9 +1545,9 @@ def create_proposed_routes_map(
             "fillColor": density_cmap(
                 min(max(float(feat["properties"]["pop_density_km2"]), vmin_density), vmax_density)
             ),
-            "color": "#1e293b",
+            "color": "#64748b",
             "weight": 0.4,
-            "fillOpacity": 0.42,
+            "fillOpacity": 0.34,
         },
         tooltip=folium.GeoJsonTooltip(
             fields=["zone_id", "top_poi", "population"],
