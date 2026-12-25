@@ -385,6 +385,7 @@ const DATA = {"bounds":[[15.27598,44.12062],[15.60182,44.39383]],"densRange":[10
   const WALK_DETOUR = 1.3;
   const WALK_M_PER_MIN = 80.0; // 4.8 km/h
   const MAX_ACCESS_M = 1500.0;
+  const MAX_LINE_ACCESS_M = 2000.0;
   const TRAFFIC_DETOUR = 1.35;
   const TRAFFIC_KPH = 10.0;
 
@@ -398,22 +399,43 @@ const DATA = {"bounds":[[15.27598,44.12062],[15.60182,44.39383]],"densRange":[10
     return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   }
 
-  function findNearestActiveStations(lat, lon, mode, k = 3) {
+  function activeLinesForStation(st, mode) {
+    if (mode !== "phase1") return st.lines;
+    return st.lines.filter(l => l === "BRT-1" || l === "BRT-4");
+  }
+
+  function findCandidateAccessStations(lat, lon, mode) {
     const isP1 = mode === "phase1";
-    const cands = [];
+    const selectedMap = new Map(); // stIdx -> straightM
+    const bestPerLine = new Map(); // lineId -> { idx, straightM }
+
     for (let i = 0; i < DATA.stations.length; i++) {
       const s = DATA.stations[i];
       if (isP1 && s.phase === 2) continue;
       const d = haversineM(lat, lon, s.lat, s.lon);
-      if (d <= MAX_ACCESS_M) cands.push({ idx: i, straightM: d });
+      if (d <= MAX_ACCESS_M) {
+        selectedMap.set(i, d);
+      }
+      if (d <= MAX_LINE_ACCESS_M) {
+        activeLinesForStation(s, mode).forEach((lineId) => {
+          const cur = bestPerLine.get(lineId);
+          if (!cur || d < cur.straightM) {
+            bestPerLine.set(lineId, { idx: i, straightM: d });
+          }
+        });
+      }
     }
-    cands.sort((a, b) => a.straightM - b.straightM);
-    return cands.slice(0, k);
-  }
 
-  function activeLinesForStation(st, mode) {
-    if (mode !== "phase1") return st.lines;
-    return st.lines.filter(l => l === "BRT-1" || l === "BRT-4");
+    // Ensure the nearest station on every active line within 2,000 m is always considered
+    for (const { idx, straightM } of bestPerLine.values()) {
+      if (!selectedMap.has(idx)) {
+        selectedMap.set(idx, straightM);
+      }
+    }
+
+    return Array.from(selectedMap.entries())
+      .map(([idx, straightM]) => ({ idx, straightM }))
+      .sort((a, b) => a.straightM - b.straightM);
   }
 
   function computeDoorToDoorTrip(a, b, mode) {
@@ -427,8 +449,8 @@ const DATA = {"bounds":[[15.27598,44.12062],[15.60182,44.39383]],"densRange":[10
     const directWalkMin = directWalkM / WALK_M_PER_MIN;
     const trafficMin = ((directStraightM * TRAFFIC_DETOUR) / 1000.0 / TRAFFIC_KPH) * 60.0;
 
-    const nearA = findNearestActiveStations(a.lat, a.lon, mode, 3);
-    const nearB = findNearestActiveStations(b.lat, b.lon, mode, 3);
+    const nearA = findCandidateAccessStations(a.lat, a.lon, mode);
+    const nearB = findCandidateAccessStations(b.lat, b.lon, mode);
 
     if (nearA.length === 0 || nearB.length === 0) {
       return {
@@ -731,7 +753,7 @@ const DATA = {"bounds":[[15.27598,44.12062],[15.60182,44.39383]],"densRange":[10
       tpResultWrap.innerHTML = `
         <div class="tp-result">
           <div style="background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.45);border-radius:8px;padding:9px;font-size:11.5px;line-height:1.45;">
-            <b>${res.missingEnd || "Route"} outside 1,500 m ${isP1 ? "Phase 1" : "BRT"} walk catchment.</b><br>
+            <b>${res.missingEnd || "Route"} outside 2,000 m ${isP1 ? "Phase 1" : "BRT"} walk catchment.</b><br>
             ${isP1
               ? "This corridor is unlocked in <b>Phase 2 Expansion</b> (Full Network)."
               : "Try picking locations closer to one of the 6 BRT trunk corridors."
