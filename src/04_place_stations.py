@@ -43,7 +43,7 @@ import rasterio
 from rasterstats import zonal_stats
 from scipy.spatial import cKDTree
 from shapely.geometry import LineString, MultiLineString, MultiPoint, Point, mapping
-from shapely.ops import nearest_points
+from shapely.ops import nearest_points, substring
 
 from src import config
 
@@ -733,6 +733,142 @@ def _round_coords_geom(geom: Any, decimals: int = 5) -> dict[str, Any]:
     return {"type": raw["type"], "coordinates": _r(raw["coordinates"])}
 
 
+def build_routing_graph_payload(
+    routes_wgs84: gpd.GeoDataFrame,
+    stations_wgs84: gpd.GeoDataFrame,
+    line_sequences: dict[str, list[tuple[float, PhysicalStation]]],
+    anchors_list: list[dict[str, Any]],
+    cruise_speed_kph: float = config.BRT_STATION_CRUISE_SPEED_KPH,
+    dwell_sec: float = config.BRT_STATION_DWELL_SEC,
+) -> dict[str, Any]:
+    """Build lightweight routing graph JSON (ride edges, transfer links, headways, presets)."""
+    routes_metric = routes_wgs84.to_crs(config.CRS_METRIC)
+    stations_metric = stations_wgs84.to_crs(config.CRS_METRIC)
+
+    # Map station object identity/coordinates -> index in stations_wgs84
+    st_coords_m = np.column_stack(
+        [stations_metric.geometry.x.to_numpy(), stations_metric.geometry.y.to_numpy()]
+    )
+    st_tree = cKDTree(st_coords_m)
+
+    # Peak headways per line from config
+    headways: dict[str, int] = {}
+    for rid in routes_wgs84["route_id"].astype(str):
+        hw = config.GTFS_LINE_HEADWAYS_MIN.get(rid, {"peak": config.GTFS_PEAK_HEADWAY_MIN})
+        headways[rid] = int(hw["peak"])
+
+    cruise_m_per_min = (cruise_speed_kph * 1000.0) / 60.0
+    dwell_min = dwell_sec / 60.0
+
+    # 1. Consecutive ride edges with exact road polyline slices
+    ride_edges: list[dict[str, Any]] = []
+    for r_idx in range(len(routes_wgs84)):
+        rid = str(routes_wgs84.iloc[r_idx]["route_id"])
+        r_phase = int(routes_wgs84.iloc[r_idx]["phase"])
+        line_met: LineString = routes_metric.iloc[r_idx].geometry
+        seq = line_sequences.get(rid, [])
+        if len(seq) < 2:
+            continue
+
+        # Resolve ordered station indices in stations_wgs84
+        seq_indices: list[tuple[float, int]] = []
+        for chain_m, st_obj in seq:
+            _, idx_st = st_tree.query([st_obj.point_metric.x, st_obj.point_metric.y], k=1)
+            seq_indices.append((float(chain_m), int(idx_st)))
+
+        for (s_a, u_idx), (s_b, v_idx) in zip(seq_indices[:-1], seq_indices[1:]):
+            if u_idx == v_idx:
+                continue
+            dist_m = max(s_b - s_a, 1.0)
+            travel_min = (dist_m / cruise_m_per_min) + dwell_min
+
+            # Slice exact road geometry between s_a and s_b, simplify lightly, convert to WGS84
+            s0 = max(0.0, min(s_a, line_met.length))
+            s1 = max(s0, min(s_b, line_met.length))
+            seg_met = substring(line_met, s0, s1)
+            if isinstance(seg_met, LineString) and len(seg_met.coords) >= 2:
+                seg_simp = seg_met.simplify(15.0, preserve_topology=True)
+                seg_wgs = gpd.GeoSeries([seg_simp], crs=config.CRS_METRIC).to_crs(config.CRS_WGS84).iloc[0]
+                pts = [[round(lat, 5), round(lon, 5)] for lon, lat in seg_wgs.coords]
+            else:
+                pts = [
+                    [round(float(stations_wgs84.iloc[u_idx]["lat"]), 5), round(float(stations_wgs84.iloc[u_idx]["lon"]), 5)],
+                    [round(float(stations_wgs84.iloc[v_idx]["lat"]), 5), round(float(stations_wgs84.iloc[v_idx]["lon"]), 5)],
+                ]
+
+            ride_edges.append(
+                {
+                    "u": u_idx,
+                    "v": v_idx,
+                    "l": rid,
+                    "ph": r_phase,
+                    "dm": round(dist_m, 1),
+                    "tm": round(travel_min, 2),
+                    "pts": pts,
+                }
+            )
+
+    # 2. Nearby cross-station walking transfer links (distinct stations within 150 m)
+    near_transfers: list[dict[str, Any]] = []
+    n_st = len(stations_metric)
+    for i in range(n_st):
+        for j in range(i + 1, n_st):
+            d_m = float(stations_metric.iloc[i].geometry.distance(stations_metric.iloc[j].geometry))
+            if d_m <= config.TRANSFER_HUB_MERGE_RADIUS_M:
+                near_transfers.append({"u": i, "v": j, "dm": round(d_m, 1)})
+
+    # 3. Dynamically resolve 3 one-click preset trips from actual station / anchor coordinates
+    def _find_pt(substr: str, fallback_idx: int) -> tuple[float, float]:
+        hits = stations_wgs84[
+            stations_wgs84["station_name"].astype(str).str.contains(substr, case=False, na=False)
+        ]
+        row = hits.iloc[0] if not hits.empty else stations_wgs84.iloc[fallback_idx]
+        return round(float(row["lat"]), 5), round(float(row["lon"]), 5)
+
+    anchor_by_id = {str(a["anchor_id"]): a for a in anchors_list}
+
+    def _anchor_pt(aid: str, substr: str, fallback_idx: int) -> tuple[float, float]:
+        if aid in anchor_by_id:
+            return round(float(anchor_by_id[aid]["lat"]), 5), round(float(anchor_by_id[aid]["lon"]), 5)
+        return _find_pt(substr, fallback_idx)
+
+    shamlan_pt = _find_pt("Shamlan", 0)
+    bab_pt = _find_pt("Bab al-Yemen", 1)
+    univ_pt = _find_pt("University", 0)
+    saleh_pt = _find_pt("Al-Saleh", 2)
+    kawlah_pt = _find_pt("Al Kawlah", 0)
+    bayt_bus_pt = _find_pt("Bayt Bus", -1)
+
+    presets = [
+        {
+            "label": "Shamlan → Bab al-Yemen",
+            "tag": "Phase 1 + Full",
+            "a": list(shamlan_pt),
+            "b": list(bab_pt),
+        },
+        {
+            "label": "Sana'a Univ. → Al-Saleh Mosque",
+            "tag": "Full Network",
+            "a": list(univ_pt),
+            "b": list(saleh_pt),
+        },
+        {
+            "label": "Al Kawlah → Bayt Bus",
+            "tag": "Full Network",
+            "a": list(kawlah_pt),
+            "b": list(bayt_bus_pt),
+        },
+    ]
+
+    return {
+        "headways": headways,
+        "transferPenaltyMin": 3.0,
+        "rideEdges": ride_edges,
+        "nearTransfers": near_transfers,
+        "presets": presets,
+    }
+
+
 def render_masterplan_html(
     zones_wgs84: gpd.GeoDataFrame,
     od_df: pd.DataFrame,
@@ -743,8 +879,9 @@ def render_masterplan_html(
     anchors_list: list[dict[str, Any]],
     full_stats: dict[str, float],
     p1_stats: dict[str, float],
+    routing_payload: dict[str, Any],
 ) -> str:
-    """Build a crisp, self-contained Leaflet masterplan map with OSM default & Phase 1/Full toggle."""
+    """Build a crisp, self-contained Leaflet masterplan map with OSM default, Phase toggle & Trip Planner."""
     zones = zones_wgs84.to_crs(config.CRS_WGS84).copy()
     density_vals = zones["pop_density_km2"].fillna(0.0).astype(float)
     vmax_density = max(float(np.percentile(density_vals, 95)) if len(density_vals) else 1000.0, 1.0)
@@ -882,6 +1019,7 @@ def render_masterplan_html(
             "hubs": int(p1_hubs_count),
             "capex": "$149.1M–$272.3M",
         },
+        "routing": routing_payload,
     }
     payload_json = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/")
 
@@ -964,8 +1102,90 @@ def render_masterplan_html(
     background: #ffffff; color: #0f172a; border-radius: 8px;
     box-shadow: 0 6px 20px rgba(15, 23, 42, 0.25);
   }}
-  @media (max-width: 600px) {{
-    .hud-card {{ left: 10px; top: auto; bottom: 10px; width: calc(100vw - 20px); max-height: 46vh; overflow-y: auto; }}
+
+  /* Collapsible Trip Planner Panel (Top-Right) */
+  .tp-card {{
+    position: fixed; top: 14px; right: 14px; z-index: 1001;
+    background: rgba(15, 23, 42, 0.95); color: #f8fafc;
+    border: 1px solid rgba(71, 85, 105, 0.8); border-radius: 10px;
+    width: 345px; max-width: calc(100vw - 28px);
+    max-height: calc(100vh - 80px); display: flex; flex-direction: column;
+    box-shadow: 0 8px 26px rgba(15, 23, 42, 0.4);
+    font-size: 11.5px; overflow: hidden;
+  }}
+  .tp-head {{
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 13px; cursor: pointer; user-select: none;
+    background: rgba(30, 41, 59, 0.85); border-bottom: 1px solid rgba(71, 85, 105, 0.55);
+  }}
+  .tp-title {{ font-size: 13px; font-weight: 800; color: #ffffff; }}
+  .tp-toggle-icon {{
+    font-size: 14px; font-weight: 800; color: #38bdf8;
+    width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 5px; background: rgba(56, 189, 248, 0.14);
+  }}
+  .tp-body {{ padding: 11px 13px; overflow-y: auto; display: flex; flex-direction: column; gap: 9px; }}
+  .tp-body.collapsed {{ display: none; }}
+  .tp-btn-row {{ display: flex; gap: 6px; }}
+  .tp-btn {{
+    flex: 1; border: 1px solid rgba(71, 85, 105, 0.8); border-radius: 7px;
+    padding: 7px 9px; font-size: 11.5px; font-weight: 700; cursor: pointer;
+    background: rgba(30, 41, 59, 0.9); color: #e2e8f0; transition: all 0.15s;
+  }}
+  .tp-btn:hover {{ border-color: #38bdf8; color: #ffffff; }}
+  .tp-btn.picking {{
+    background: #0284c7; border-color: #38bdf8; color: #ffffff;
+    box-shadow: 0 0 12px rgba(56, 189, 248, 0.5);
+  }}
+  .tp-btn-clear {{ flex: 0 0 auto; padding: 7px 11px; color: #fca5a5; }}
+  .tp-btn-clear:hover {{ border-color: #ef4444; background: rgba(239, 68, 68, 0.15); }}
+  .tp-status {{
+    font-size: 11px; color: #94a3b8; background: rgba(30, 41, 59, 0.55);
+    border: 1px dashed rgba(71, 85, 105, 0.7); border-radius: 6px; padding: 6px 8px;
+  }}
+  .tp-presets-label {{ font-size: 10px; text-transform: uppercase; letter-spacing: 0.45px; color: #94a3b8; font-weight: 700; }}
+  .tp-presets {{ display: flex; flex-direction: column; gap: 5px; }}
+  .tp-preset-btn {{
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    text-align: left; width: 100%; border: 1px solid rgba(71, 85, 105, 0.65);
+    background: rgba(30, 41, 59, 0.65); color: #f1f5f9; border-radius: 7px;
+    padding: 6px 9px; font-size: 11px; font-weight: 600; cursor: pointer; transition: all 0.15s;
+  }}
+  .tp-preset-btn:hover {{ border-color: #38bdf8; background: rgba(56, 189, 248, 0.14); }}
+  .tp-preset-tag {{
+    font-size: 9px; font-weight: 700; padding: 1px 6px; border-radius: 999px;
+    background: rgba(56, 189, 248, 0.18); color: #7dd3fc; white-space: nowrap;
+  }}
+  .tp-result {{
+    border-top: 1px solid rgba(71, 85, 105, 0.6); padding-top: 9px;
+    display: flex; flex-direction: column; gap: 8px;
+  }}
+  .tp-summary {{
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px;
+  }}
+  .tp-stat {{
+    background: rgba(30, 41, 59, 0.8); border: 1px solid rgba(71, 85, 105, 0.5);
+    border-radius: 7px; padding: 6px 8px;
+  }}
+  .tp-stat-k {{ font-size: 9.5px; text-transform: uppercase; color: #94a3b8; }}
+  .tp-stat-v {{ font-size: 14px; font-weight: 800; margin-top: 1px; }}
+  .tp-legs {{ display: flex; flex-direction: column; gap: 6px; }}
+  .tp-leg {{
+    display: flex; gap: 8px; align-items: flex-start;
+    background: rgba(30, 41, 59, 0.55); border-radius: 7px; padding: 7px 8px;
+    border-left: 3px solid #64748b;
+  }}
+  .tp-leg-title {{ font-weight: 700; font-size: 11.5px; color: #f8fafc; }}
+  .tp-leg-sub {{ font-size: 10.5px; color: #94a3b8; margin-top: 2px; }}
+  .tp-switch-btn {{
+    margin-top: 6px; width: 100%; border: 1px solid #38bdf8; background: #0284c7;
+    color: #ffffff; border-radius: 6px; padding: 6px 9px; font-size: 11px;
+    font-weight: 700; cursor: pointer;
+  }}
+  .map-picking {{ cursor: crosshair !important; }}
+  @media (max-width: 780px) {{
+    .hud-card {{ left: 10px; top: auto; bottom: 10px; width: calc(100vw - 20px); max-height: 36vh; overflow-y: auto; }}
+    .tp-card {{ top: 10px; right: 10px; width: calc(100vw - 20px); max-height: 44vh; }}
   }}
 </style>
 </head>
@@ -1001,6 +1221,25 @@ def render_masterplan_html(
   </div>
 
   <div class="legend-list" id="route-legend"></div>
+</div>
+
+<div class="tp-card">
+  <div class="tp-head" id="tp-head">
+    <span class="tp-title">🧭 Trip Planner / مخطط الرحلة</span>
+    <span class="tp-toggle-icon" id="tp-toggle-icon">−</span>
+  </div>
+  <div class="tp-body" id="tp-body">
+    <div class="tp-btn-row">
+      <button id="tp-pick-btn" class="tp-btn">📍 Pick A → B on Map</button>
+      <button id="tp-clear-btn" class="tp-btn tp-btn-clear">Clear</button>
+    </div>
+    <div class="tp-status" id="tp-status">
+      Click <b>Pick A → B</b> then click any two points in Sana'a, or choose a preset below.
+    </div>
+    <div class="tp-presets-label">Quick Example Trips</div>
+    <div class="tp-presets" id="tp-presets"></div>
+    <div id="tp-result-wrap"></div>
+  </div>
 </div>
 
 <script>
@@ -1156,8 +1395,554 @@ const DATA = {payload_json};
       "BRT Stations": stationsGroup,
       "Mandatory Civic Anchors": anchorsGroup
     }},
-    {{ collapsed: false }}
+    {{ collapsed: true, position: "bottomright" }}
   ).addTo(map);
+
+  // ------------------------------------------------------------------
+  // Client-Side Door-to-Door BRT Trip Planner (Dijkstra)
+  // ------------------------------------------------------------------
+  const tripPlanGroup = L.layerGroup().addTo(map);
+  let curPhaseMode = "full";
+  let pickMode = false;
+  let pointA = null; // {{ lat, lon, label }}
+  let pointB = null;
+
+  const WALK_DETOUR = 1.3;
+  const WALK_M_PER_MIN = 80.0; // 4.8 km/h
+  const MAX_ACCESS_M = 1500.0;
+  const TRAFFIC_DETOUR = 1.35;
+  const TRAFFIC_KPH = 10.0;
+
+  function haversineM(lat1, lon1, lat2, lon2) {{
+    const R = 6371000;
+    const toRad = Math.PI / 180;
+    const dLat = (lat2 - lat1) * toRad;
+    const dLon = (lon2 - lon1) * toRad;
+    const a = Math.sin(dLat / 2) ** 2 +
+      Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }}
+
+  function findNearestActiveStations(lat, lon, mode, k = 3) {{
+    const isP1 = mode === "phase1";
+    const cands = [];
+    for (let i = 0; i < DATA.stations.length; i++) {{
+      const s = DATA.stations[i];
+      if (isP1 && s.phase === 2) continue;
+      const d = haversineM(lat, lon, s.lat, s.lon);
+      if (d <= MAX_ACCESS_M) cands.push({{ idx: i, straightM: d }});
+    }}
+    cands.sort((a, b) => a.straightM - b.straightM);
+    return cands.slice(0, k);
+  }}
+
+  function activeLinesForStation(st, mode) {{
+    if (mode !== "phase1") return st.lines;
+    return st.lines.filter(l => l === "BRT-1" || l === "BRT-4");
+  }}
+
+  function computeDoorToDoorTrip(a, b, mode) {{
+    const isP1 = mode === "phase1";
+    const rt = DATA.routing;
+    const hw = rt.headways;
+    const txPen = rt.transferPenaltyMin || 3.0;
+
+    const directStraightM = haversineM(a.lat, a.lon, b.lat, b.lon);
+    const directWalkM = directStraightM * WALK_DETOUR;
+    const directWalkMin = directWalkM / WALK_M_PER_MIN;
+    const trafficMin = ((directStraightM * TRAFFIC_DETOUR) / 1000.0 / TRAFFIC_KPH) * 60.0;
+
+    const nearA = findNearestActiveStations(a.lat, a.lon, mode, 3);
+    const nearB = findNearestActiveStations(b.lat, b.lon, mode, 3);
+
+    if (nearA.length === 0 || nearB.length === 0) {{
+      return {{
+        status: "no_coverage",
+        mode,
+        directWalkMin,
+        directWalkM,
+        trafficMin,
+        missingEnd: nearA.length === 0 && nearB.length === 0 ? "Origin & Destination" : (nearA.length === 0 ? "Origin A" : "Destination B")
+      }};
+    }}
+
+    // Build adjacency list over line-expanded states "stIdx|lineId"
+    const adj = new Map();
+    function addEdge(from, to, cost, meta) {{
+      if (!adj.has(from)) adj.set(from, []);
+      adj.get(from).push({{ to, cost, meta }});
+    }}
+
+    // 1. Walk from Origin A -> top 3 nearest active stations (+ initial wait = headway/2)
+    nearA.forEach(({{ idx, straightM }}) => {{
+      const s = DATA.stations[idx];
+      const wDist = straightM * WALK_DETOUR;
+      const wMin = wDist / WALK_M_PER_MIN;
+      activeLinesForStation(s, mode).forEach((lineId) => {{
+        const waitMin = (hw[lineId] || 5) / 2.0;
+        addEdge("START", `${{idx}}|${{lineId}}`, wMin + waitMin, {{
+          kind: "walk_start", stIdx: idx, lineId, walkM: wDist, walkMin: wMin, waitMin
+        }});
+      }});
+    }});
+
+    // 2. Ride edges (bidirectional)
+    rt.rideEdges.forEach((e) => {{
+      if (isP1 && e.ph === 2) return;
+      const fwdPts = e.pts;
+      const revPts = e.pts.slice().reverse();
+      addEdge(`${{e.u}}|${{e.l}}`, `${{e.v}}|${{e.l}}`, e.tm, {{
+        kind: "ride", u: e.u, v: e.v, lineId: e.l, distM: e.dm, rideMin: e.tm, pts: fwdPts
+      }});
+      addEdge(`${{e.v}}|${{e.l}}`, `${{e.u}}|${{e.l}}`, e.tm, {{
+        kind: "ride", u: e.v, v: e.u, lineId: e.l, distM: e.dm, rideMin: e.tm, pts: revPts
+      }});
+    }});
+
+    // 3. Same-station transfer edges at multi-line hubs
+    DATA.stations.forEach((s, idx) => {{
+      if (isP1 && s.phase === 2) return;
+      const lines = activeLinesForStation(s, mode);
+      if (lines.length < 2) return;
+      for (let i = 0; i < lines.length; i++) {{
+        for (let j = 0; j < lines.length; j++) {{
+          if (i === j) continue;
+          const l1 = lines[i], l2 = lines[j];
+          const wait2 = (hw[l2] || 5) / 2.0;
+          addEdge(`${{idx}}|${{l1}}`, `${{idx}}|${{l2}}`, txPen + wait2, {{
+            kind: "transfer", u: idx, v: idx, fromLine: l1, toLine: l2, walkM: 0, transferMin: txPen + wait2
+          }});
+        }}
+      }}
+    }});
+
+    // 4. Nearby-station (<= 150 m) transfer edges
+    (rt.nearTransfers || []).forEach((nt) => {{
+      const sU = DATA.stations[nt.u], sV = DATA.stations[nt.v];
+      if (isP1 && (sU.phase === 2 || sV.phase === 2)) return;
+      const lU = activeLinesForStation(sU, mode);
+      const lV = activeLinesForStation(sV, mode);
+      const wM = nt.dm * WALK_DETOUR;
+      const wMin = wM / WALK_M_PER_MIN;
+      lU.forEach((aL) => lV.forEach((bL) => {{
+        if (aL === bL) return;
+        const c1 = txPen + wMin + (hw[bL] || 5) / 2.0;
+        const c2 = txPen + wMin + (hw[aL] || 5) / 2.0;
+        addEdge(`${{nt.u}}|${{aL}}`, `${{nt.v}}|${{bL}}`, c1, {{
+          kind: "transfer", u: nt.u, v: nt.v, fromLine: aL, toLine: bL, walkM: wM, transferMin: c1
+        }});
+        addEdge(`${{nt.v}}|${{bL}}`, `${{nt.u}}|${{aL}}`, c2, {{
+          kind: "transfer", u: nt.v, v: nt.u, fromLine: bL, toLine: aL, walkM: wM, transferMin: c2
+        }});
+      }}));
+    }});
+
+    // 5. Walk from top 3 nearest active stations to Destination B
+    nearB.forEach(({{ idx, straightM }}) => {{
+      const s = DATA.stations[idx];
+      const wDist = straightM * WALK_DETOUR;
+      const wMin = wDist / WALK_M_PER_MIN;
+      activeLinesForStation(s, mode).forEach((lineId) => {{
+        addEdge(`${{idx}}|${{lineId}}`, "END", wMin, {{
+          kind: "walk_end", stIdx: idx, lineId, walkM: wDist, walkMin: wMin
+        }});
+      }});
+    }});
+
+    // Run Dijkstra on the compact (~120-state) transit graph
+    const dist = new Map([["START", 0]]);
+    const prev = new Map();
+    const visited = new Set();
+    const queue = [{{ node: "START", d: 0 }}];
+
+    while (queue.length > 0) {{
+      let bestPos = 0;
+      for (let i = 1; i < queue.length; i++) {{
+        if (queue[i].d < queue[bestPos].d) bestPos = i;
+      }}
+      const cur = queue.splice(bestPos, 1)[0];
+      if (visited.has(cur.node)) continue;
+      visited.add(cur.node);
+      if (cur.node === "END") break;
+
+      const edges = adj.get(cur.node) || [];
+      for (const e of edges) {{
+        if (visited.has(e.to)) continue;
+        const nd = cur.d + e.cost;
+        if (nd < (dist.get(e.to) ?? Infinity)) {{
+          dist.set(e.to, nd);
+          prev.set(e.to, {{ from: cur.node, edge: e }});
+          queue.push({{ node: e.to, d: nd }});
+        }}
+      }}
+    }}
+
+    const totalBrtMin = dist.get("END");
+    if (totalBrtMin === undefined || !isFinite(totalBrtMin)) {{
+      return {{ status: "no_path", mode, directWalkMin, directWalkM, trafficMin }};
+    }}
+
+    // Check if walking directly from A to B is faster than taking BRT
+    if (directWalkMin <= totalBrtMin) {{
+      return {{
+        status: "walk_faster",
+        mode,
+        totalMin: directWalkMin,
+        brtMin: totalBrtMin,
+        directWalkM,
+        trafficMin,
+        timeSavedMin: trafficMin - directWalkMin
+      }};
+    }}
+
+    // Reconstruct raw path edges
+    const rawEdges = [];
+    let curNode = "END";
+    while (curNode !== "START") {{
+      const step = prev.get(curNode);
+      if (!step) break;
+      rawEdges.push(step.edge.meta);
+      curNode = step.from;
+    }}
+    rawEdges.reverse();
+
+    // Collapse consecutive ride edges on the same line into clean itinerary legs
+    const legs = [];
+    let totalWalkM = 0;
+    let transfers = 0;
+    let curRide = null;
+
+    function flushRide() {{
+      if (curRide) {{
+        legs.push(curRide);
+        curRide = null;
+      }}
+    }}
+
+    for (const m of rawEdges) {{
+      if (m.kind === "walk_start") {{
+        totalWalkM += m.walkM;
+        legs.push(m);
+      }} else if (m.kind === "ride") {{
+        if (curRide && curRide.lineId === m.lineId) {{
+          curRide.toIdx = m.v;
+          curRide.stops += 1;
+          curRide.rideMin += m.rideMin;
+          curRide.distM += m.distM;
+          curRide.pts = curRide.pts.concat(m.pts.slice(1));
+        }} else {{
+          flushRide();
+          curRide = {{
+            kind: "ride",
+            lineId: m.lineId,
+            fromIdx: m.u,
+            toIdx: m.v,
+            stops: 1,
+            rideMin: m.rideMin,
+            distM: m.distM,
+            pts: m.pts.slice()
+          }};
+        }}
+      }} else if (m.kind === "transfer") {{
+        flushRide();
+        transfers += 1;
+        totalWalkM += m.walkM;
+        legs.push(m);
+      }} else if (m.kind === "walk_end") {{
+        flushRide();
+        totalWalkM += m.walkM;
+        legs.push(m);
+      }}
+    }}
+    flushRide();
+
+    // Ensure at least 1 ride leg was actually taken (otherwise walking is faster)
+    if (!legs.some(lg => lg.kind === "ride")) {{
+      return {{
+        status: "walk_faster",
+        mode,
+        totalMin: directWalkMin,
+        brtMin: totalBrtMin,
+        directWalkM,
+        trafficMin,
+        timeSavedMin: trafficMin - directWalkMin
+      }};
+    }}
+
+    return {{
+      status: "ok",
+      mode,
+      totalMin: totalBrtMin,
+      trafficMin,
+      timeSavedMin: trafficMin - totalBrtMin,
+      transfers,
+      totalWalkM,
+      legs
+    }};
+  }}
+
+  function makePinIcon(letter, bgCol) {{
+    return L.divIcon({{
+      html: `<div style="display:flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:${{bgCol}};border:2px solid #ffffff;box-shadow:0 3px 10px rgba(0,0,0,0.45);"><span style="transform:rotate(45deg);font-weight:900;font-size:12px;color:#ffffff;">${{letter}}</span></div>`,
+      className: "",
+      iconSize: [26, 26],
+      iconAnchor: [13, 26]
+    }});
+  }}
+
+  function makeTransferBadge(num) {{
+    return L.divIcon({{
+      html: `<div style="display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#0f172a;border:2.5px solid #facc15;color:#facc15;font-weight:900;font-size:10px;box-shadow:0 0 10px rgba(250,204,21,0.85);">T${{num}}</div>`,
+      className: "",
+      iconSize: [22, 22],
+      iconAnchor: [11, 11]
+    }});
+  }}
+
+  const tpHead = document.getElementById("tp-head");
+  const tpBody = document.getElementById("tp-body");
+  const tpToggleIcon = document.getElementById("tp-toggle-icon");
+  const tpPickBtn = document.getElementById("tp-pick-btn");
+  const tpClearBtn = document.getElementById("tp-clear-btn");
+  const tpStatus = document.getElementById("tp-status");
+  const tpPresetsEl = document.getElementById("tp-presets");
+  const tpResultWrap = document.getElementById("tp-result-wrap");
+
+  tpHead.addEventListener("click", () => {{
+    const nowCollapsed = tpBody.classList.toggle("collapsed");
+    tpToggleIcon.textContent = nowCollapsed ? "+" : "−";
+  }});
+
+  function setPickMode(active) {{
+    pickMode = active;
+    tpPickBtn.classList.toggle("picking", active);
+    document.getElementById("map").classList.toggle("map-picking", active);
+    if (active) {{
+      tpStatus.innerHTML = !pointA
+        ? "🟢 <b>Step 1:</b> Click anywhere on the map to set <b>Origin (A)</b>."
+        : "🔴 <b>Step 2:</b> Click anywhere on the map to set <b>Destination (B)</b>.";
+    }}
+  }}
+
+  function clearTrip() {{
+    pointA = null;
+    pointB = null;
+    setPickMode(false);
+    tripPlanGroup.clearLayers();
+    tpResultWrap.innerHTML = "";
+    tpStatus.innerHTML = "Click <b>Pick A → B</b> then click any two points in Sana'a, or choose a preset below.";
+  }}
+
+  function renderTripPlan() {{
+    tripPlanGroup.clearLayers();
+    if (pointA) {{
+      L.marker([pointA.lat, pointA.lon], {{ icon: makePinIcon("A", "#16a34a"), zIndexOffset: 900 }})
+        .bindTooltip(`Origin A${{pointA.label ? ": " + pointA.label : ""}}`)
+        .addTo(tripPlanGroup);
+    }}
+    if (pointB) {{
+      L.marker([pointB.lat, pointB.lon], {{ icon: makePinIcon("B", "#dc2626"), zIndexOffset: 900 }})
+        .bindTooltip(`Destination B${{pointB.label ? ": " + pointB.label : ""}}`)
+        .addTo(tripPlanGroup);
+    }}
+    if (!pointA || !pointB) return;
+
+    const res = computeDoorToDoorTrip(pointA, pointB, curPhaseMode);
+    const fitPts = [[pointA.lat, pointA.lon], [pointB.lat, pointB.lon]];
+
+    if (res.status === "no_coverage" || res.status === "no_path") {{
+      const isP1 = curPhaseMode === "phase1";
+      tpStatus.innerHTML = `📍 Origin A → Destination B (${{isP1 ? "Phase 1 Starter" : "Full Network"}})`;
+      tpResultWrap.innerHTML = `
+        <div class="tp-result">
+          <div style="background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.45);border-radius:8px;padding:9px;font-size:11.5px;line-height:1.45;">
+            <b>${{res.missingEnd || "Route"}} outside 1,500 m ${{isP1 ? "Phase 1" : "BRT"}} walk catchment.</b><br>
+            ${{isP1
+              ? "This corridor is unlocked in <b>Phase 2 Expansion</b> (Full Network)."
+              : "Try picking locations closer to one of the 6 BRT trunk corridors."
+            }}
+            ${{isP1 ? '<button class="tp-switch-btn" id="tp-switch-full">Preview in Full Network (6 Lines) →</button>' : ''}}
+          </div>
+        </div>
+      `;
+      const swBtn = document.getElementById("tp-switch-full");
+      if (swBtn) swBtn.addEventListener("click", () => setPhase("full"));
+      map.fitBounds(fitPts, {{ padding: [60, 60] }});
+      return;
+    }}
+
+    if (res.status === "walk_faster") {{
+      L.polyline([[pointA.lat, pointA.lon], [pointB.lat, pointB.lon]], {{
+        color: "#16a34a", weight: 4, opacity: 0.9, dashArray: "6, 8"
+      }}).addTo(tripPlanGroup);
+      tpStatus.innerHTML = `🚶 Direct walk is faster than BRT!`;
+      tpResultWrap.innerHTML = `
+        <div class="tp-result">
+          <div style="background:rgba(16,185,129,0.16);border:1px solid rgba(16,185,129,0.45);border-radius:8px;padding:9px;font-size:11.5px;line-height:1.5;">
+            <b>🚶 Walking is faster!</b><br>
+            Walk directly: <b>${{Math.round(res.totalMin)}} min</b> (${{Math.round(res.directWalkM).toLocaleString()}} m)
+            vs. BRT (~${{Math.round(res.brtMin)}} min).
+          </div>
+        </div>
+      `;
+      map.fitBounds(fitPts, {{ padding: [65, 65] }});
+      return;
+    }}
+
+    // Draw highlighted walking legs, glowing BRT ride legs, and numbered transfer badges
+    let txNum = 0;
+    const legsHtml = [];
+
+    res.legs.forEach((lg) => {{
+      if (lg.kind === "walk_start") {{
+        const st = DATA.stations[lg.stIdx];
+        const pts = [[pointA.lat, pointA.lon], [st.lat, st.lon]];
+        L.polyline(pts, {{ color: "#0f172a", weight: 4.5, opacity: 0.85, dashArray: "5, 7" }}).addTo(tripPlanGroup);
+        L.polyline(pts, {{ color: "#22c55e", weight: 2.5, opacity: 0.95, dashArray: "5, 7" }}).addTo(tripPlanGroup);
+        fitPts.push([st.lat, st.lon]);
+        legsHtml.push(`
+          <div class="tp-leg" style="border-left-color:#22c55e;">
+            <div>
+              <div class="tp-leg-title">🚶 Walk to ${{st.name}}</div>
+              <div class="tp-leg-sub">${{Math.round(lg.walkM)}} m (${{Math.round(lg.walkMin)}} min walk) • Avg wait ~${{lg.waitMin.toFixed(1)}} min for <b>${{lg.lineId}}</b></div>
+            </div>
+          </div>
+        `);
+      }} else if (lg.kind === "ride") {{
+        const col = routeColorMap[lg.lineId] || "#0284c7";
+        const fromSt = DATA.stations[lg.fromIdx];
+        const toSt = DATA.stations[lg.toIdx];
+        // Glowing outer halo + crisp dark casing + bright core
+        L.polyline(lg.pts, {{ color: "#facc15", weight: 12, opacity: 0.45 }}).addTo(tripPlanGroup);
+        L.polyline(lg.pts, {{ color: "#0f172a", weight: 8.5, opacity: 0.92 }}).addTo(tripPlanGroup);
+        L.polyline(lg.pts, {{ color: col, weight: 5.5, opacity: 1.0 }})
+          .bindTooltip(`${{lg.lineId}}: ${{fromSt.name}} → ${{toSt.name}} (${{lg.stops}} stops, ${{Math.round(lg.rideMin)}} min)`)
+          .addTo(tripPlanGroup);
+        lg.pts.forEach(p => fitPts.push(p));
+        legsHtml.push(`
+          <div class="tp-leg" style="border-left-color:${{col}};">
+            <div>
+              <div class="tp-leg-title">🚌 Ride <b>${{lg.lineId}}</b> (${{lg.stops}} stops, ${{Math.round(lg.rideMin)}} min)</div>
+              <div class="tp-leg-sub">${{fromSt.name}} → ${{toSt.name}} (${{(lg.distM / 1000).toFixed(1)}} km)</div>
+            </div>
+          </div>
+        `);
+      }} else if (lg.kind === "transfer") {{
+        txNum += 1;
+        const stU = DATA.stations[lg.u];
+        const stV = DATA.stations[lg.v];
+        L.marker([stU.lat, stU.lon], {{ icon: makeTransferBadge(txNum), zIndexOffset: 850 }})
+          .bindTooltip(`Transfer T${{txNum}}: ${{lg.fromLine}} → ${{lg.toLine}} at ${{stU.name}}`)
+          .addTo(tripPlanGroup);
+        if (lg.u !== lg.v) {{
+          L.polyline([[stU.lat, stU.lon], [stV.lat, stV.lon]], {{
+            color: "#facc15", weight: 3.5, dashArray: "4, 5"
+          }}).addTo(tripPlanGroup);
+        }}
+        legsHtml.push(`
+          <div class="tp-leg" style="border-left-color:#facc15;">
+            <div>
+              <div class="tp-leg-title">🔄 Transfer T${{txNum}} at ${{stU.name}}</div>
+              <div class="tp-leg-sub">${{lg.fromLine}} → <b>${{lg.toLine}}</b> (${{Math.round(lg.transferMin)}} min incl. wait)</div>
+            </div>
+          </div>
+        `);
+      }} else if (lg.kind === "walk_end") {{
+        const st = DATA.stations[lg.stIdx];
+        const pts = [[st.lat, st.lon], [pointB.lat, pointB.lon]];
+        L.polyline(pts, {{ color: "#0f172a", weight: 4.5, opacity: 0.85, dashArray: "5, 7" }}).addTo(tripPlanGroup);
+        L.polyline(pts, {{ color: "#ef4444", weight: 2.5, opacity: 0.95, dashArray: "5, 7" }}).addTo(tripPlanGroup);
+        fitPts.push([st.lat, st.lon]);
+        legsHtml.push(`
+          <div class="tp-leg" style="border-left-color:#ef4444;">
+            <div>
+              <div class="tp-leg-title">🚶 Walk to Destination B</div>
+              <div class="tp-leg-sub">From ${{st.name}} • ${{Math.round(lg.walkM)}} m (${{Math.round(lg.walkMin)}} min)</div>
+            </div>
+          </div>
+        `);
+      }}
+    }});
+
+    const totalMinRnd = Math.round(res.totalMin);
+    const savedRnd = Math.round(res.timeSavedMin);
+    const savedTxt = savedRnd > 0 ? `−${{savedRnd}} min faster` : `+${{Math.abs(savedRnd)}} min vs traffic`;
+    const savedCol = savedRnd > 0 ? "#34d399" : "#fbbf24";
+    const txTxt = res.transfers === 0 ? "Direct (0 transfers)" : `${{res.transfers}} transfer${{res.transfers > 1 ? "s" : ""}}`;
+
+    tpStatus.innerHTML = `✅ Route ready (${{curPhaseMode === "phase1" ? "Phase 1" : "Full Network"}}) • Traffic baseline: ~${{Math.round(res.trafficMin)}} min`;
+    tpResultWrap.innerHTML = `
+      <div class="tp-result">
+        <div class="tp-summary">
+          <div class="tp-stat">
+            <div class="tp-stat-k">Total Door-to-Door</div>
+            <div class="tp-stat-v c-cyan">${{totalMinRnd}} min</div>
+          </div>
+          <div class="tp-stat">
+            <div class="tp-stat-k">vs. Congested Traffic</div>
+            <div class="tp-stat-v" style="color:${{savedCol}};">${{savedTxt}}</div>
+          </div>
+          <div class="tp-stat">
+            <div class="tp-stat-k">Transfers</div>
+            <div class="tp-stat-v c-gold" style="font-size:12px;">${{txTxt}}</div>
+          </div>
+          <div class="tp-stat">
+            <div class="tp-stat-k">Total Walk</div>
+            <div class="tp-stat-v" style="font-size:12px;">${{Math.round(res.totalWalkM).toLocaleString()}} m</div>
+          </div>
+        </div>
+        <div class="tp-legs">${{legsHtml.join("")}}</div>
+      </div>
+    `;
+    map.fitBounds(fitPts, {{ padding: [55, 55] }});
+  }}
+
+  // Populate 3 one-click preset trip buttons
+  DATA.routing.presets.forEach((pr) => {{
+    const btn = document.createElement("button");
+    btn.className = "tp-preset-btn";
+    btn.innerHTML = `<span>${{pr.label}}</span><span class="tp-preset-tag">${{pr.tag}}</span>`;
+    btn.addEventListener("click", () => {{
+      setPickMode(false);
+      const parts = pr.label.split("→");
+      pointA = {{ lat: pr.a[0], lon: pr.a[1], label: (parts[0] || "").trim() }};
+      pointB = {{ lat: pr.b[0], lon: pr.b[1], label: (parts[1] || "").trim() }};
+      renderTripPlan();
+    }});
+    tpPresetsEl.appendChild(btn);
+  }});
+
+  tpPickBtn.addEventListener("click", () => {{
+    if (pickMode) {{
+      setPickMode(false);
+    }} else {{
+      if (pointA && pointB) {{
+        pointA = null;
+        pointB = null;
+        tripPlanGroup.clearLayers();
+        tpResultWrap.innerHTML = "";
+      }}
+      setPickMode(true);
+    }}
+  }});
+  tpClearBtn.addEventListener("click", clearTrip);
+
+  map.on("click", (ev) => {{
+    if (!pickMode) return;
+    const {{ lat, lng }} = ev.latlng;
+    if (!pointA) {{
+      pointA = {{ lat, lon: lng, label: "Selected Origin" }};
+      renderTripPlan();
+      tpStatus.innerHTML = "🔴 <b>Step 2:</b> Now click anywhere on the map for <b>Destination (B)</b>.";
+    }} else {{
+      pointB = {{ lat, lon: lng, label: "Selected Destination" }};
+      setPickMode(false);
+      renderTripPlan();
+    }}
+  }});
+
+  // Expose router helper cleanly for automated verification if needed
+  window.__computeTrip = computeDoorToDoorTrip;
 
   // ------------------------------------------------------------------
   // Interactive Phase Filter Controller
@@ -1172,6 +1957,7 @@ const DATA = {payload_json};
   const legendEl = document.getElementById("route-legend");
 
   function setPhase(mode) {{
+    curPhaseMode = mode;
     const isP1 = mode === "phase1";
     btnP1.className = "phase-btn" + (isP1 ? " active-p1" : "");
     btnFull.className = "phase-btn" + (!isP1 ? " active" : "");
@@ -1233,6 +2019,11 @@ const DATA = {payload_json};
         </div>
       `;
     }}).join("");
+
+    // Automatically recompute active trip itinerary when switching Phase 1 <-> Full Network
+    if (pointA && pointB) {{
+      renderTripPlan();
+    }}
   }}
 
   btnP1.addEventListener("click", () => setPhase("phase1"));
@@ -1521,6 +2312,15 @@ def main(argv: list[str] | None = None) -> int:
     catchment_p1_wgs84.to_file(args.output_catchment_phase1, driver="GeoJSON")
     routes_updated.to_file(args.routes, driver="GeoJSON")
 
+    routing_payload = build_routing_graph_payload(
+        routes_wgs84=routes_updated,
+        stations_wgs84=stations_wgs84,
+        line_sequences=line_sequences,
+        anchors_list=anchors_list,
+        cruise_speed_kph=args.cruise_speed_kph,
+        dwell_sec=args.dwell_sec,
+    )
+
     masterplan_html = render_masterplan_html(
         zones_wgs84=zones_wgs84,
         od_df=od_df,
@@ -1531,6 +2331,7 @@ def main(argv: list[str] | None = None) -> int:
         anchors_list=anchors_list,
         full_stats=catchment_stats,
         p1_stats=catchment_p1_stats,
+        routing_payload=routing_payload,
     )
     args.output_map.write_text(masterplan_html, encoding="utf-8")
     if args.masterplan_map and args.masterplan_map != args.output_map:
