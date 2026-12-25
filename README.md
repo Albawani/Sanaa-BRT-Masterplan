@@ -1,6 +1,9 @@
 # Sana'a Tier-1 BRT Masterplan & Live Operations Pipeline
 
-> 🌐 **[اقرأ هذا التقرير باللغة العربية (README.ar.md)](README.ar.md)** | 🚀 **[Live Interactive Portal (`docs/index.html`)](https://<username>.github.io/<repo>/)**
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Live Demo](https://img.shields.io/badge/Live%20Portal-GitHub%20Pages-22c55e)](https://albawani.github.io/Sanaa-BRT-Masterplan/)
+
+> 🌐 **[اقرأ هذا التقرير باللغة العربية (README.ar.md)](README.ar.md)** | 🚀 **[Live Interactive Portal](https://albawani.github.io/Sanaa-BRT-Masterplan/)**
 
 An open-source, fully reproducible geospatial planning, multi-objective optimization, GTFS scheduling, capacity simulation, and economic appraisal pipeline proposing a **6-line, 69.1 km Bus Rapid Transit (BRT) network** for **Sana'a, Yemen**.
 
@@ -19,16 +22,27 @@ This project uses open geospatial data (**WorldPop** + **OpenStreetMap**), multi
 
 ---
 
+## Visual Preview
+
+| Sana'a Tier-1 BRT Masterplan & 500 m Catchment | Live Operations & Capacity Simulation Dashboard |
+| :---: | :---: |
+| ![Sana'a Tier-1 BRT Masterplan & 500 m Catchment](assets/masterplan_preview.png) | ![Live Operations & Capacity Simulation Dashboard](assets/live_sim_preview.png) |
+
+![QGIS GTFS Network & Frequency Analysis](assets/qgis_network_preview.png)
+*QGIS GTFS Network & Frequency Analysis — 6 trunk corridors, 107 stations, and demand-responsive peak frequencies.*
+
+---
+
 ## Live Interactive Demos (GitHub Pages)
 
-> Deploy via GitHub **Settings → Pages → Source: `main` branch, `/docs` folder**, or open `docs/index.html` locally in any browser (zero server or CORS setup required).
+Explore the masterplan directly in your browser via GitHub Pages, or open `docs/index.html` locally (zero server or CORS setup required):
 
-| Interactive Dashboard | GitHub Pages URL *(replace placeholder)* | Local File |
+| Interactive Dashboard | Live GitHub Pages Link | Local File |
 | :--- | :--- | :--- |
-| **Bilingual Portal (EN / العربية)** | `https://<username>.github.io/<repo>/` | [`docs/index.html`](docs/index.html) |
-| **Live Operations Simulation (06:00–23:00)** | `https://<username>.github.io/<repo>/live_sim.html` | [`docs/live_sim.html`](docs/live_sim.html) |
-| **Tier-1 BRT Masterplan & 500 m Catchment** | `https://<username>.github.io/<repo>/masterplan.html` | [`docs/masterplan.html`](docs/masterplan.html) |
-| **Synthetic OD Demand & POI Hub Map** | `https://<username>.github.io/<repo>/demand_map.html` | [`docs/demand_map.html`](docs/demand_map.html) |
+| **Bilingual Portal (EN / العربية)** | [albawani.github.io/Sanaa-BRT-Masterplan](https://albawani.github.io/Sanaa-BRT-Masterplan/) | [`docs/index.html`](docs/index.html) |
+| **Live Operations Simulation (06:00–23:00)** | [Open Live Simulation](https://albawani.github.io/Sanaa-BRT-Masterplan/live_sim.html) | [`docs/live_sim.html`](docs/live_sim.html) |
+| **Tier-1 BRT Masterplan & 500 m Catchment** | [Open Masterplan Map](https://albawani.github.io/Sanaa-BRT-Masterplan/masterplan.html) | [`docs/masterplan.html`](docs/masterplan.html) |
+| **Synthetic OD Demand & POI Hub Map** | [Open Demand Map](https://albawani.github.io/Sanaa-BRT-Masterplan/demand_map.html) | [`docs/demand_map.html`](docs/demand_map.html) |
 
 ---
 
@@ -126,3 +140,6 @@ python src/08_impact_report.py       # CAPEX/OPEX, time savings, household savin
 - **World Bank:** *MENA Urban Mobility Benchmarks* & *Yemen Economic Monitor*.
 - **UN-Habitat:** *Sana'a Urban Profile*.
 - **IPCC / UK DEFRA:** Greenhouse Gas Emission Conversion Factors.
+
+## License
+Released under the [MIT License](LICENSE) © 2026 Albawani.

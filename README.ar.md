@@ -2,7 +2,10 @@
 
 # مخطط شبكة النقل السريع بالحافلات (BRT) لمدينة صنعاء
 
-> 🌐 **[Read in English (README.md)](README.md)** | 🚀 **[البوابة التفاعلية الحية (`docs/index.html`)](https://<username>.github.io/<repo>/)**
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Live Demo](https://img.shields.io/badge/Live%20Portal-GitHub%20Pages-22c55e)](https://albawani.github.io/Sanaa-BRT-Masterplan/)
+
+> 🌐 **[Read in English (README.md)](README.md)** | 🚀 **[البوابة التفاعلية الحية](https://albawani.github.io/Sanaa-BRT-Masterplan/)**
 
 مشروع مفتوح المصدر وقابل لإعادة الإنتاج بالكامل للتخطيط الجيومكاني، والتحسين متعدد الأهداف، وهندسة جداول النقل وفق معيار **GTFS**، ومحاكاة السعة التشغيلية، والتقييم الاقتصادي؛ يقترح **شبكة نقل سريع بالحافلات (BRT) من الفئة الأولى بطول 69.1 كم ومكوّنة من 6 مسارات رئيسية لمدينة صنعاء، اليمن**.
 
@@ -21,16 +24,27 @@
 
 ---
 
+## المعاينة البصرية
+
+| المخطط الرئيسي لشبكة BRT ونطاق المشي 500 متر | لوحة محاكاة التشغيل الحي والسعة الاستيعابية |
+| :---: | :---: |
+| ![مخطط شبكة النقل السريع ونطاق المشي 500 متر](assets/masterplan_preview.png) | ![لوحة محاكاة التشغيل الحي والسعة](assets/live_sim_preview.png) |
+
+![تحليل شبكة GTFS وترددات الذروة في QGIS](assets/qgis_network_preview.png)
+*تحليل شبكة GTFS وترددات الذروة في برنامج QGIS — ستة مسارات رئيسية، 107 محطات، وتقاطر متكيّف مع الطلب.*
+
+---
+
 ## العروض التفاعلية المباشرة (GitHub Pages)
 
-> يمكن نشر الموقع مباشرة عبر إعدادات GitHub (**Settings → Pages → Source: `main` branch, `/docs`**)، أو فتح ملف `docs/index.html` محلياً في أي متصفح دون الحاجة لخادم.
+استكشف المخطط واللوحات التفاعلية مباشرة عبر GitHub Pages، أو افتح ملف `docs/index.html` محلياً في أي متصفح دون الحاجة لخادم:
 
-| اللوحة التفاعلية | رابط GitHub Pages *(استبدل اسم المستخدم والمستودع)* | الملف المحلي |
+| اللوحة التفاعلية | الرابط المباشر (GitHub Pages) | الملف المحلي |
 | :--- | :--- | :--- |
-| **البوابة الثنائية اللغة (العربية / EN)** | `https://<username>.github.io/<repo>/` | [`docs/index.html`](docs/index.html) |
-| **محاكاة التشغيل الحي (06:00 – 23:00)** | `https://<username>.github.io/<repo>/live_sim.html` | [`docs/live_sim.html`](docs/live_sim.html) |
-| **خريطة المخطط الرئيسي ونطاق المشي 500 م** | `https://<username>.github.io/<repo>/masterplan.html` | [`docs/masterplan.html`](docs/masterplan.html) |
-| **خريطة الطلب المروري (OD) ومراكز الجذب** | `https://<username>.github.io/<repo>/demand_map.html` | [`docs/demand_map.html`](docs/demand_map.html) |
+| **البوابة الثنائية اللغة (العربية / EN)** | [albawani.github.io/Sanaa-BRT-Masterplan](https://albawani.github.io/Sanaa-BRT-Masterplan/) | [`docs/index.html`](docs/index.html) |
+| **محاكاة التشغيل الحي (06:00 – 23:00)** | [تشغيل المحاكاة الحية](https://albawani.github.io/Sanaa-BRT-Masterplan/live_sim.html) | [`docs/live_sim.html`](docs/live_sim.html) |
+| **خريطة المخطط الرئيسي ونطاق المشي 500 م** | [فتح خريطة المخطط الرئيسي](https://albawani.github.io/Sanaa-BRT-Masterplan/masterplan.html) | [`docs/masterplan.html`](docs/masterplan.html) |
+| **خريطة الطلب المروري (OD) ومراكز الجذب** | [فتح خريطة الطلب المروري](https://albawani.github.io/Sanaa-BRT-Masterplan/demand_map.html) | [`docs/demand_map.html`](docs/demand_map.html) |
 
 ---
 
@@ -126,5 +140,8 @@ python src/08_impact_report.py       # حساب الأثر الاقتصادي و
 - **البنك الدولي (World Bank):** *مؤشرات التنقل الحضري في الشرق الأوسط وشمال أفريقيا والمرصد الاقتصادي لليمن*.
 - **موئل الأمم المتحدة (UN-Habitat):** *الملف الحضري لمدينة صنعاء*.
 - **IPCC / DEFRA:** معاملات حساب انبعاثات غازات الدفيئة واستهلاك الوقود.
+
+## الرخصة
+هذا المشروع مفتوح المصدر ومرخّص بموجب [رخصة MIT](LICENSE) © 2026 Albawani.
 
 </div>

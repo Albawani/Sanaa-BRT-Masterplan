@@ -6,6 +6,7 @@ venv/
 .pytest_cache/
 
 # Raw & cached geospatial data (large files)
+cache/
 data/*.tif
 data/*.graphml
 data/*.geojson
