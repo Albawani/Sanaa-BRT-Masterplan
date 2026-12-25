@@ -1,0 +1,3 @@
+# Data directory
+# Place raw WorldPop raster `yem_ppp_2020_UNadj.tif` here.
+# Optional: place `trufi_pois.geojson` here to merge extra POIs automatically.

@@ -1,0 +1,228 @@
+{
+  "network": {
+    "total_corridor_km": 69.09,
+    "num_lines": 6,
+    "unique_stations": 107,
+    "transfer_hubs": 7,
+    "catchment_500m_pop": 1162493,
+    "city_population": 2578430,
+    "catchment_500m_pct": 45.1,
+    "phase1_routes": [
+      "BRT-1",
+      "BRT-4"
+    ],
+    "phase1_km": 28.16,
+    "phase1_stations": 46,
+    "phase1_hubs": 4
+  },
+  "fleet_and_operations": {
+    "total_pvr": 152,
+    "spare_buses_15pct": 23,
+    "total_fleet_buses": 175,
+    "phase1_pvr": 89,
+    "phase1_spares_15pct": 14,
+    "phase1_fleet_buses": 103,
+    "daily_gtfs_trips": 2112,
+    "peak_active_buses": 136,
+    "daily_revenue_bus_km": 26016.2,
+    "annual_total_bus_km_m": 9.55,
+    "operating_days_per_year": 340,
+    "mode_share_pct": 15.0,
+    "daily_completed_trips": 191068,
+    "annual_passenger_trips_m": 64.96,
+    "daily_denied_events": 7704,
+    "per_line": {
+      "BRT-1": {
+        "daily_trips": 434,
+        "daily_rev_bus_km": 6076.0434000000005,
+        "one_way_min": 48.23333333333334,
+        "cycle_min": 106.46666666666668,
+        "peak_hw_min": 3,
+        "offpeak_hw_min": 8,
+        "pvr": 36
+      },
+      "BRT-2": {
+        "daily_trips": 290,
+        "daily_rev_bus_km": 3154.533000000001,
+        "one_way_min": 36.766666666666666,
+        "cycle_min": 83.53333333333333,
+        "peak_hw_min": 5,
+        "offpeak_hw_min": 10,
+        "pvr": 17
+      },
+      "BRT-3": {
+        "daily_trips": 434,
+        "daily_rev_bus_km": 4943.086399999999,
+        "one_way_min": 38.63333333333333,
+        "cycle_min": 87.26666666666667,
+        "peak_hw_min": 3,
+        "offpeak_hw_min": 8,
+        "pvr": 30
+      },
+      "BRT-4": {
+        "daily_trips": 622,
+        "daily_rev_bus_km": 8763.5446,
+        "one_way_min": 47.60000000000001,
+        "cycle_min": 105.20000000000002,
+        "peak_hw_min": 2,
+        "offpeak_hw_min": 6,
+        "pvr": 53
+      },
+      "BRT-5": {
+        "daily_trips": 166,
+        "daily_rev_bus_km": 1326.3731999999998,
+        "one_way_min": 26.516666666666666,
+        "cycle_min": 63.03333333333333,
+        "peak_hw_min": 10,
+        "offpeak_hw_min": 15,
+        "pvr": 7
+      },
+      "BRT-6": {
+        "daily_trips": 166,
+        "daily_rev_bus_km": 1752.5948,
+        "one_way_min": 35.266666666666666,
+        "cycle_min": 80.53333333333333,
+        "peak_hw_min": 10,
+        "offpeak_hw_min": 15,
+        "pvr": 9
+      }
+    }
+  },
+  "capex_full_network_usd_m": {
+    "light": {
+      "label": "Light BRT (Quick-Win Tactical)",
+      "label_ar": "BRT خفيف (تنفيذ سريع)",
+      "description": "Paint/curb dedicated bus lanes, modular shelters, off-board fare kiosks, signal priority at major junctions.",
+      "infra_m": 207.3,
+      "stations_m": 18.5,
+      "depot_its_m": 20.0,
+      "fleet_m": 78.8,
+      "total_m": 324.5,
+      "cost_per_km_m": 4.7
+    },
+    "standard": {
+      "label": "Standard / Hybrid BRT (ITDP Silver)",
+      "label_ar": "BRT قياسي / هجين (معيار فضي)",
+      "description": "Physically segregated median lanes, enclosed level-boarding stations, centralized control center & smart AFC.",
+      "infra_m": 449.1,
+      "stations_m": 55.5,
+      "depot_its_m": 35.0,
+      "fleet_m": 78.8,
+      "total_m": 618.3,
+      "cost_per_km_m": 8.95
+    },
+    "full": {
+      "label": "Full BRT (ITDP Gold)",
+      "label_ar": "BRT متكامل (معيار ذهبي)",
+      "description": "Concrete pavement, overtaking lanes at stations, pedestrian bridges/grade separations, full corridor urban renewal.",
+      "infra_m": 829.1,
+      "stations_m": 111.0,
+      "depot_its_m": 55.0,
+      "fleet_m": 78.8,
+      "total_m": 1073.8,
+      "cost_per_km_m": 15.54
+    }
+  },
+  "capex_phase1_starter_usd_m": {
+    "light": {
+      "label": "Light BRT (Quick-Win Tactical)",
+      "label_ar": "BRT خفيف (تنفيذ سريع)",
+      "infra_m": 84.5,
+      "stations_m": 8.3,
+      "depot_its_m": 10.0,
+      "fleet_m": 46.4,
+      "total_m": 149.1,
+      "cost_per_km_m": 5.3
+    },
+    "standard": {
+      "label": "Standard / Hybrid BRT (ITDP Silver)",
+      "label_ar": "BRT قياسي / هجين (معيار فضي)",
+      "infra_m": 183.0,
+      "stations_m": 24.9,
+      "depot_its_m": 18.0,
+      "fleet_m": 46.4,
+      "total_m": 272.3,
+      "cost_per_km_m": 9.67
+    },
+    "full": {
+      "label": "Full BRT (ITDP Gold)",
+      "label_ar": "BRT متكامل (معيار ذهبي)",
+      "infra_m": 337.9,
+      "stations_m": 49.8,
+      "depot_its_m": 28.0,
+      "fleet_m": 46.4,
+      "total_m": 462.1,
+      "cost_per_km_m": 16.41
+    }
+  },
+  "opex_and_farebox": {
+    "opex_per_bus_km_usd": 1.65,
+    "opex_breakdown_usd": {
+      "fuel": 0.6,
+      "maintenance_tires": 0.4,
+      "drivers_operations": 0.35,
+      "stations_afc_admin": 0.3
+    },
+    "annual_opex_m": 15.76,
+    "opex_per_passenger_trip_usd": 0.24,
+    "fare_scenarios": [
+      {
+        "fare_usd": 0.25,
+        "annual_revenue_m": 16.24,
+        "farebox_recovery_pct": 103.0,
+        "net_operating_balance_m": 0.48
+      },
+      {
+        "fare_usd": 0.35,
+        "annual_revenue_m": 22.74,
+        "farebox_recovery_pct": 144.2,
+        "net_operating_balance_m": 6.97
+      },
+      {
+        "fare_usd": 0.4,
+        "annual_revenue_m": 25.99,
+        "farebox_recovery_pct": 164.9,
+        "net_operating_balance_m": 10.22
+      }
+    ]
+  },
+  "time_savings": {
+    "avg_trip_length_km": 5.42,
+    "mixed_traffic_speed_kph": 10.0,
+    "brt_commercial_speed_kph": 17.15,
+    "min_saved_per_trip": 13.6,
+    "min_saved_per_commuter_day": 27.1,
+    "annual_hours_saved_m": 14.68,
+    "vot_usd_per_hour": 0.85,
+    "annual_vot_economic_value_m": 12.48
+  },
+  "household_savings": {
+    "reference_brt_fare_usd": 0.3,
+    "baseline_daily_cost_usd": 1.75,
+    "brt_daily_cost_usd": 0.6,
+    "monthly_savings_per_commuter_usd": 27.6,
+    "monthly_savings_per_household_usd": 41.4,
+    "annual_savings_per_household_usd": 497.0,
+    "annual_citywide_savings_m": 37.35
+  },
+  "environmental": {
+    "annual_passenger_km_m": 352.1,
+    "gross_co2_avoided_tons": 16817.0,
+    "brt_fleet_co2_tons": 11941.0,
+    "net_co2_avoided_tons_per_year": 4876.0,
+    "net_fuel_saved_m_liters_per_year": 2.54,
+    "annual_fuel_import_savings_m_usd": 2.41
+  },
+  "headline_summary": {
+    "annual_economic_and_household_benefit_m": 49.8,
+    "simple_payback_light_yrs": 6.5,
+    "simple_payback_standard_yrs": 12.4
+  },
+  "citations": [
+    "ITDP (Institute for Transportation & Development Policy) — The BRT Planning Guide, 4th Edition (CAPEX tiers, station/depot sizing, fleet spares, commercial speeds).",
+    "World Bank — MENA Urban Mobility & Yemen Economic Monitor (operating cost benchmarks, Yemen GDP-adjusted Value of Time, farebox recovery frameworks).",
+    "UN-Habitat — Sana'a Urban Profile & Yemen Rapid City Profiling (urban morphology, informal transport reliance, household expenditure baselines).",
+    "IPCC 2006 Guidelines / UK DEFRA Greenhouse Gas Conversion Factors (diesel bus, aging minibus, and passenger car CO2 & fuel intensity factors).",
+    "WorldPop (2020 UN-Adjusted 100m Yemen Population Raster) & OpenStreetMap (road network, POIs, civic anchors)."
+  ]
+}

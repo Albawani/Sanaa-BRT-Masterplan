@@ -1,0 +1,50 @@
+[
+  {
+    "anchor_id": "bab_al_yemen",
+    "name": "Bab al-Yemen (Old City / Souk al-Milh)",
+    "short_name": "Bab al-Yemen",
+    "lat": 15.351,
+    "lon": 44.21592,
+    "weight": 50.0,
+    "min_lines": 2,
+    "resolution_method": "overpass_name",
+    "matched_query": "باب اليمن",
+    "source_geom_type": "MultiPoint",
+    "zone_id": "TAZ_0378",
+    "match_distance_m": 0.0,
+    "zone_population": 52610.1,
+    "zone_poi_weight": 219.0
+  },
+  {
+    "anchor_id": "sanaa_university",
+    "name": "Sana'a University",
+    "short_name": "Sana'a University",
+    "lat": 15.366775,
+    "lon": 44.182208,
+    "weight": 50.0,
+    "min_lines": 1,
+    "resolution_method": "nominatim_polygon",
+    "matched_query": "Sanaa University, Sanaa, Yemen",
+    "source_geom_type": "Polygon",
+    "zone_id": "TAZ_0352",
+    "match_distance_m": 0.0,
+    "zone_population": 17025.2,
+    "zone_poi_weight": 107.0
+  },
+  {
+    "anchor_id": "al_saleh_mosque",
+    "name": "Al-Saleh Mosque (Al-Sabeen)",
+    "short_name": "Al-Saleh Mosque",
+    "lat": 15.325864,
+    "lon": 44.207902,
+    "weight": 50.0,
+    "min_lines": 1,
+    "resolution_method": "nominatim_polygon",
+    "matched_query": "Al-Saleh Mosque, Sanaa, Yemen",
+    "source_geom_type": "Polygon",
+    "zone_id": "TAZ_0416",
+    "match_distance_m": 0.0,
+    "zone_population": 18924.2,
+    "zone_poi_weight": 92.0
+  }
+]

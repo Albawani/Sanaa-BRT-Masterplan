@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Sana'a Tier-1 BRT Masterplan | مخطط النقل السريع بالحافلات لصنعاء</title>
+<style>
+  :root {
+    --bg: #070d19;
+    --surface: #0f172a;
+    --card: rgba(30, 41, 59, 0.65);
+    --border: rgba(71, 85, 105, 0.5);
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --cyan: #38bdf8;
+    --emerald: #34d399;
+    --amber: #fbbf24;
+    --rose: #fb7185;
+    --gold: #facc15;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: radial-gradient(circle at 15% 10%, rgba(56, 189, 248, 0.12), transparent 40%),
+                radial-gradient(circle at 85% 20%, rgba(52, 211, 153, 0.10), transparent 38%),
+                var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Arabic", Tahoma, sans-serif;
+    line-height: 1.6;
+    min-height: 100vh;
+  }
+  a { color: inherit; text-decoration: none; }
+  .container { max-width: 1140px; margin: 0 auto; padding: 0 20px; }
+
+  /* Nav */
+  header {
+    position: sticky; top: 0; z-index: 100;
+    backdrop-filter: blur(12px);
+    background: rgba(7, 13, 25, 0.85);
+    border-bottom: 1px solid var(--border);
+  }
+  .nav {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 0; gap: 12px; flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 16px; }
+  .brand-dot {
+    width: 12px; height: 12px; border-radius: 50%;
+    background: linear-gradient(135deg, var(--cyan), var(--emerald));
+    box-shadow: 0 0 12px rgba(56, 189, 248, 0.8);
+  }
+  .nav-actions { display: flex; align-items: center; gap: 10px; }
+  .lang-btn {
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.5);
+    color: #e0f2fe; font-weight: 700; font-size: 13px;
+    padding: 7px 14px; border-radius: 999px; cursor: pointer;
+    transition: all 0.18s;
+  }
+  .lang-btn:hover { background: rgba(56, 189, 248, 0.28); transform: translateY(-1px); }
+
+  /* Hero */
+  .hero { padding: 56px 0 36px; text-align: center; }
+  .eyebrow {
+    display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: 0.8px;
+    text-transform: uppercase; color: var(--emerald);
+    background: rgba(52, 211, 153, 0.12); border: 1px solid rgba(52, 211, 153, 0.35);
+    padding: 5px 14px; border-radius: 999px; margin-bottom: 18px;
+  }
+  h1 {
+    font-size: clamp(28px, 4.5vw, 46px); font-weight: 850; line-height: 1.18;
+    letter-spacing: -0.5px; margin-bottom: 16px;
+    background: linear-gradient(135deg, #ffffff 30%, #7dd3fc 100%);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .hero-sub {
+    max-width: 760px; margin: 0 auto 30px; color: var(--muted);
+    font-size: clamp(15px, 1.8vw, 17px);
+  }
+  .hero-stats {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px;
+    margin-top: 26px;
+  }
+  .stat-pill {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 14px; padding: 18px 14px;
+  }
+  .stat-val { font-size: clamp(22px, 3vw, 30px); font-weight: 850; color: #ffffff; }
+  .stat-lbl { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+  /* Sections */
+  section { padding: 34px 0; }
+  .sec-head { margin-bottom: 20px; }
+  .sec-head h2 { font-size: 24px; font-weight: 800; margin-bottom: 6px; }
+  .sec-head p { color: var(--muted); font-size: 14px; }
+
+  /* Demo Cards */
+  .demo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .demo-card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 16px; padding: 22px; display: flex; flex-direction: column;
+    justify-content: space-between; gap: 16px; transition: all 0.2s;
+  }
+  .demo-card:hover {
+    border-color: var(--cyan); transform: translateY(-4px);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  }
+  .demo-badge {
+    display: inline-block; font-size: 11px; font-weight: 700;
+    padding: 3px 10px; border-radius: 999px; margin-bottom: 10px;
+  }
+  .b-sim { background: rgba(251, 113, 133, 0.16); color: #fda4af; border: 1px solid rgba(251, 113, 133, 0.4); }
+  .b-map { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.4); }
+  .b-dem { background: rgba(250, 204, 21, 0.15); color: #fde047; border: 1px solid rgba(250, 204, 21, 0.4); }
+  .demo-card h3 { font-size: 18px; font-weight: 750; margin-bottom: 8px; }
+  .demo-card p { font-size: 13.5px; color: var(--muted); }
+  .demo-cta {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.45);
+    color: #e0f2fe; font-weight: 700; font-size: 13px;
+    padding: 10px 14px; border-radius: 10px; transition: background 0.15s;
+  }
+  .demo-card:hover .demo-cta { background: #0284c7; border-color: #38bdf8; color: #ffffff; }
+
+  /* Impact Metrics Grid */
+  .impact-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 22px; }
+  .impact-card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 14px; padding: 18px;
+  }
+  .impact-kicker { font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); font-weight: 700; }
+  .impact-big { font-size: 26px; font-weight: 850; margin: 6px 0 4px; }
+  .impact-note { font-size: 12px; color: var(--muted); }
+  .c-cyan { color: var(--cyan); }
+  .c-green { color: var(--emerald); }
+  .c-amber { color: var(--amber); }
+  .c-gold { color: var(--gold); }
+
+  /* CAPEX Table */
+  .table-wrap {
+    overflow-x: auto; background: var(--card);
+    border: 1px solid var(--border); border-radius: 14px;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { padding: 13px 16px; border-bottom: 1px solid rgba(51, 65, 85, 0.55); text-align: start; }
+  th { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.5px; color: #cbd5e1; background: rgba(15, 23, 42, 0.7); }
+  tr:last-child td { border-bottom: none; }
+  .num { font-variant-numeric: tabular-nums; font-weight: 700; }
+
+  /* Phase 1 Callout */
+  .callout {
+    margin-top: 18px;
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.12), rgba(56, 189, 248, 0.10));
+    border: 1px solid rgba(52, 211, 153, 0.4);
+    border-radius: 14px; padding: 18px 20px; font-size: 14px;
+  }
+
+  /* Footer */
+  footer {
+    margin-top: 32px; padding: 28px 0 44px;
+    border-top: 1px solid var(--border);
+    color: var(--muted); font-size: 12.5px;
+  }
+  .cite-list { margin-top: 8px; padding-inline-start: 18px; }
+  .cite-list li { margin-top: 4px; }
+
+  @media (max-width: 900px) {
+    .hero-stats, .impact-grid { grid-template-columns: repeat(2, 1fr); }
+    .demo-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 520px) {
+    .hero-stats, .impact-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="container nav">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <span data-i18n="brand">Sana'a Tier-1 BRT Masterplan</span>
+    </div>
+    <div class="nav-actions">
+      <button id="lang-toggle" class="lang-btn">العربية</button>
+    </div>
+  </div>
+</header>
+
+<main class="container">
+  <section class="hero">
+    <div class="eyebrow" data-i18n="eyebrow">Open-Source Urban Mobility Proposal • Sana'a, Yemen</div>
+    <h1 data-i18n="hero_title">A Data-Driven Rapid Transit Spine for Sana'a</h1>
+    <p class="hero-sub" data-i18n="hero_sub">
+      Engineered from WorldPop population rasters, OpenStreetMap street networks, multi-objective NSGA-II optimization,
+      and full-day capacity-constrained GTFS simulation—putting nearly half of Sana'a within a 6-minute walk of fast, reliable transit.
+    </p>
+    <div class="hero-stats">
+      <div class="stat-pill">
+        <div class="stat-val c-cyan" id="st-km">69.1 km</div>
+        <div class="stat-lbl" data-i18n="st_km_lbl">6 Cross-City Trunk Lines</div>
+      </div>
+      <div class="stat-pill">
+        <div class="stat-val c-gold" id="st-stations">107</div>
+        <div class="stat-lbl" data-i18n="st_st_lbl">Stations &amp; 7 Transfer Hubs</div>
+      </div>
+      <div class="stat-pill">
+        <div class="stat-val c-green" id="st-catch">1.16M (45.1%)</div>
+        <div class="stat-lbl" data-i18n="st_catch_lbl">Residents Within 500 m Walk</div>
+      </div>
+      <div class="stat-pill">
+        <div class="stat-val c-amber" id="st-fleet">175</div>
+        <div class="stat-lbl" data-i18n="st_fleet_lbl">Articulated Buses (152 PVR + 15%)</div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <h2 data-i18n="demos_title">Interactive Maps &amp; Live Simulation</h2>
+      <p data-i18n="demos_sub">Explore the masterplan directly in your browser—no installation required.</p>
+    </div>
+    <div class="demo-grid">
+      <a class="demo-card" href="./live_sim.html">
+        <div>
+          <span class="demo-badge b-sim" data-i18n="badge_sim">Animated 06:00–23:00</span>
+          <h3 data-i18n="card_sim_title">Live Operations Simulation</h3>
+          <p data-i18n="card_sim_desc">
+            Watch 2,112 daily articulated BRT trips and 191,119 passengers move across Sana'a in real time, with live bus load factors, station queues, and peak-hour telemetry.
+          </p>
+        </div>
+        <span class="demo-cta" data-i18n="cta_sim">Launch Live Simulator →</span>
+      </a>
+
+      <a class="demo-card" href="./masterplan.html">
+        <div>
+          <span class="demo-badge b-map" data-i18n="badge_map">Routes + 107 Stations</span>
+          <h3 data-i18n="card_map_title">Tier-1 BRT Masterplan Map</h3>
+          <p data-i18n="card_map_desc">
+            Inspect all 6 NSGA-II optimized corridors serving Bab al-Yemen, Sana'a University, and Al-Saleh Mosque, plus toggleable 500 m pedestrian walk-catchment zones.
+          </p>
+        </div>
+        <span class="demo-cta" data-i18n="cta_map">Open Masterplan Map →</span>
+      </a>
+
+      <a class="demo-card" href="./demand_map.html">
+        <div>
+          <span class="demo-badge b-dem" data-i18n="badge_dem">WorldPop + Gravity OD</span>
+          <h3 data-i18n="card_dem_title">Citywide OD Demand Map</h3>
+          <p data-i18n="card_dem_desc">
+            Explore Sana'a's 1 km population density grid (2.58M residents), top 20 commercial/civic attraction hubs, and the top 50 synthetic Origin–Destination corridors.
+          </p>
+        </div>
+        <span class="demo-cta" data-i18n="cta_dem">View Demand Corridors →</span>
+      </a>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <h2 data-i18n="impact_title">Economic, Social &amp; Environmental Impact</h2>
+      <p data-i18n="impact_sub">Computed from simulated ridership (64.96M annual trips at 15% BRT mode share) and cited ITDP, World Bank, and UN-Habitat benchmarks.</p>
+    </div>
+
+    <div class="impact-grid">
+      <div class="impact-card">
+        <div class="impact-kicker" data-i18n="imp_capex_k">CAPEX (Light → Standard)</div>
+        <div class="impact-big c-cyan" id="imp-capex">$324.5M – $618.3M</div>
+        <div class="impact-note" data-i18n="imp_capex_n">Full 69.1 km + 175 buses (Phase 1: $149M–$272M)</div>
+      </div>
+      <div class="impact-card">
+        <div class="impact-kicker" data-i18n="imp_time_k">Commuter Time Saved</div>
+        <div class="impact-big c-gold" id="imp-time">27.1 min/day</div>
+        <div class="impact-note" data-i18n="imp_time_n">14.68M hrs/yr citywide ($12.5M/yr VoT)</div>
+      </div>
+      <div class="impact-card">
+        <div class="impact-kicker" data-i18n="imp_hh_k">Household Cash Savings</div>
+        <div class="impact-big c-green" id="imp-hh">$41 / month</div>
+        <div class="impact-note" data-i18n="imp_hh_n">$497/yr per household ($37.4M/yr citywide)</div>
+      </div>
+      <div class="impact-card">
+        <div class="impact-kicker" data-i18n="imp_co2_k">Net CO₂ &amp; Fuel Saved</div>
+        <div class="impact-big c-amber" id="imp-co2">4,876 tCO₂/yr</div>
+        <div class="impact-note" data-i18n="imp_co2_n">2.54M liters/yr ($2.4M/yr fuel imports avoided)</div>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th data-i18n="th_tier">Implementation Tier</th>
+            <th data-i18n="th_infra">Civil, Stations &amp; Depots</th>
+            <th data-i18n="th_fleet">Fleet (175 Buses)</th>
+            <th data-i18n="th_full">Full Network (69.1 km)</th>
+            <th data-i18n="th_p1">Phase 1 Starter (28.2 km)</th>
+          </tr>
+        </thead>
+        <tbody id="capex-tbody"></tbody>
+      </table>
+    </div>
+
+    <div class="callout" data-i18n="phase1_callout">
+      <strong>Actionable Phase 1 Starter Network (BRT-1 + BRT-4, 28.2 km, 103 buses):</strong>
+      Delivering the Central N–S Spine (via Bab al-Yemen) and Al-Zubairi St. East–West Spine captures ~50% of system ridership and eliminates Sana'a's severest traffic bottleneck for <strong>$149.1M (Light BRT)</strong> to <strong>$272.3M (Standard BRT)</strong>. At an affordable <strong>$0.25–$0.35</strong> flat fare, full-network operations achieve <strong>103%–144% farebox cost recovery</strong> without recurring subsidies.
+    </div>
+  </section>
+
+  <footer>
+    <strong data-i18n="cite_title">Data Sources &amp; Cited Benchmarks:</strong>
+    <ul class="cite-list">
+      <li data-i18n="cite_1">ITDP — The BRT Planning Guide, 4th Edition (CAPEX tiers, station/depot sizing, fleet spare ratios).</li>
+      <li data-i18n="cite_2">World Bank — MENA Urban Mobility &amp; Yemen Economic Monitor (OPEX per bus-km, Yemen GDP-adjusted Value of Time).</li>
+      <li data-i18n="cite_3">UN-Habitat — Sana'a Urban Profile &amp; IPCC/DEFRA emission conversion factors.</li>
+      <li data-i18n="cite_4">WorldPop (2020 UN-Adjusted 100m Yemen Population Raster) &amp; OpenStreetMap contributors.</li>
+    </ul>
+  </footer>
+</main>
+
+<script>
+const REPORT = {
+  km: 69.09,
+  stations: 107,
+  catchPop: 1162493,
+  catchPct: 45.1,
+  fleet: 175,
+  tiers: [
+    {
+      en: "Light BRT (Quick-Win Tactical)",
+      ar: "BRT خفيف (تنفيذ سريع)",
+      nonFleet: 245.8, fleet: 78.8, full: 324.5, p1: 149.1
+    },
+    {
+      en: "Standard / Hybrid BRT (ITDP Silver)",
+      ar: "BRT قياسي / هجين (معيار فضي)",
+      nonFleet: 539.6, fleet: 78.8, full: 618.3, p1: 272.3
+    },
+    {
+      en: "Full BRT (ITDP Gold)",
+      ar: "BRT متكامل (معيار ذهبي)",
+      nonFleet: 995.1, fleet: 78.8, full: 1073.8, p1: 462.1
+    }
+  ]
+};
+
+const I18N = {
+  en: {
+    brand: "Sana'a Tier-1 BRT Masterplan",
+    eyebrow: "Open-Source Urban Mobility Proposal • Sana'a, Yemen",
+    hero_title: "A Data-Driven Rapid Transit Spine for Sana'a",
+    hero_sub: "Engineered from WorldPop population rasters, OpenStreetMap street networks, multi-objective NSGA-II optimization, and full-day capacity-constrained GTFS simulation—putting nearly half of Sana'a within a 6-minute walk of fast, reliable transit.",
+    st_km_lbl: "6 Cross-City Trunk Lines",
+    st_st_lbl: "Stations & 7 Transfer Hubs",
+    st_catch_lbl: "Residents Within 500 m Walk",
+    st_fleet_lbl: "Articulated Buses (152 PVR + 15%)",
+    demos_title: "Interactive Maps & Live Simulation",
+    demos_sub: "Explore the masterplan directly in your browser—no installation required.",
+    badge_sim: "Animated 06:00–23:00",
+    card_sim_title: "Live Operations Simulation",
+    card_sim_desc: "Watch 2,112 daily articulated BRT trips and 191,119 passengers move across Sana'a in real time, with live bus load factors, station queues, and peak-hour telemetry.",
+    cta_sim: "Launch Live Simulator →",
+    badge_map: "Routes + 107 Stations",
+    card_map_title: "Tier-1 BRT Masterplan Map",
+    card_map_desc: "Inspect all 6 NSGA-II optimized corridors serving Bab al-Yemen, Sana'a University, and Al-Saleh Mosque, plus toggleable 500 m pedestrian walk-catchment zones.",
+    cta_map: "Open Masterplan Map →",
+    badge_dem: "WorldPop + Gravity OD",
+    card_dem_title: "Citywide OD Demand Map",
+    card_dem_desc: "Explore Sana'a's 1 km population density grid (2.58M residents), top 20 commercial/civic attraction hubs, and the top 50 synthetic Origin–Destination corridors.",
+    cta_dem: "View Demand Corridors →",
+    impact_title: "Economic, Social & Environmental Impact",
+    impact_sub: "Computed from simulated ridership (64.96M annual trips at 15% BRT mode share) and cited ITDP, World Bank, and UN-Habitat benchmarks.",
+    imp_capex_k: "CAPEX (Light → Standard)",
+    imp_capex_n: "Full 69.1 km + 175 buses (Phase 1: $149M–$272M)",
+    imp_time_k: "Commuter Time Saved",
+    imp_time_n: "14.68M hrs/yr citywide ($12.5M/yr VoT)",
+    imp_hh_k: "Household Cash Savings",
+    imp_hh_n: "$497/yr per household ($37.4M/yr citywide)",
+    imp_co2_k: "Net CO₂ & Fuel Saved",
+    imp_co2_n: "2.54M liters/yr ($2.4M/yr fuel imports avoided)",
+    th_tier: "Implementation Tier",
+    th_infra: "Civil, Stations & Depots",
+    th_fleet: "Fleet (175 Buses)",
+    th_full: "Full Network (69.1 km)",
+    th_p1: "Phase 1 Starter (28.2 km)",
+    phase1_callout: "<strong>Actionable Phase 1 Starter Network (BRT-1 + BRT-4, 28.2 km, 103 buses):</strong> Delivering the Central N–S Spine (via Bab al-Yemen) and Al-Zubairi St. East–West Spine captures ~50% of system ridership and eliminates Sana'a's severest traffic bottleneck for <strong>$149.1M (Light BRT)</strong> to <strong>$272.3M (Standard BRT)</strong>. At an affordable <strong>$0.25–$0.35</strong> flat fare, full-network operations achieve <strong>103%–144% farebox cost recovery</strong> without recurring subsidies.",
+    cite_title: "Data Sources & Cited Benchmarks:",
+    cite_1: "ITDP — The BRT Planning Guide, 4th Edition (CAPEX tiers, station/depot sizing, fleet spare ratios).",
+    cite_2: "World Bank — MENA Urban Mobility & Yemen Economic Monitor (OPEX per bus-km, Yemen GDP-adjusted Value of Time).",
+    cite_3: "UN-Habitat — Sana'a Urban Profile & IPCC/DEFRA emission conversion factors.",
+    cite_4: "WorldPop (2020 UN-Adjusted 100m Yemen Population Raster) & OpenStreetMap contributors."
+  },
+  ar: {
+    brand: "مخطط شبكة النقل السريع (BRT) لمدينة صنعاء",
+    eyebrow: "مشروع مفتوح المصدر للتنقل الحضري • صنعاء، اليمن",
+    hero_title: "شريان نقل سريع قائم على البيانات لمدينة صنعاء",
+    hero_sub: "مُصمّم بالاعتماد على بيانات الكثافة السكانية (WorldPop) وشبكة شوارع (OpenStreetMap) وخوارزمية التحسين متعددة الأهداف (NSGA-II) ومحاكاة يوم كامل وفق معيار GTFS — ليضع قرابة نصف سكان صنعاء على بُعد 6 دقائق سيراً من نقل عام سريع وموثوق.",
+    st_km_lbl: "6 مسارات رئيسية عابرة للمدينة",
+    st_st_lbl: "محطة و 7 مراكز تبادل متعددة الخطوط",
+    st_catch_lbl: "نسمة ضمن نطاق مشي 500 متر",
+    st_fleet_lbl: "حافلة مفصلية (152 تشغيل ذروة + 15% احتياطي)",
+    demos_title: "الخرائط التفاعلية والمحاكاة الحية",
+    demos_sub: "استكشف المخطط مباشرة عبر المتصفح دون الحاجة لأي تثبيت.",
+    badge_sim: "محاكاة متحركة 06:00 – 23:00",
+    card_sim_title: "محاكاة التشغيل الحي للأسطول",
+    card_sim_desc: "شاهد حركة 2,112 رحلة يومية و191,119 راكباً في الزمن الحقيقي مع مؤشرات امتلاء الحافلات وطوابير المحطات واختناقات ساعات الذروة.",
+    cta_sim: "تشغيل المحاكاة الحية ←",
+    badge_map: "6 مسارات + 107 محطات",
+    card_map_title: "خريطة المخطط الرئيسي لشبكة BRT",
+    card_map_desc: "استعرض المسارات الستة المحسّنة التي تخدم باب اليمن وجامعة صنعاء وجامع الصالح، مع طبقة نطاق المشي 500 متر القابلة للتبديل.",
+    cta_map: "فتح خريطة المخطط الرئيسي ←",
+    badge_dem: "WorldPop + نموذج الجاذبية",
+    card_dem_title: "خريطة الطلب المروري (OD)",
+    card_dem_desc: "تصفح شبكة الكثافة السكانية (2.58 مليون نسمة) وأهم 20 مركز جذب تجاري ومؤسسي وأعلى 50 محور طلب يومي في صنعاء.",
+    cta_dem: "استعراض محاور الطلب ←",
+    impact_title: "الأثر الاقتصادي والاجتماعي والبيئي",
+    impact_sub: "محسوبة من نتائج المحاكاة الفعلية (64.96 مليون رحلة سنوياً بحصة سوقية 15%) ومعايير ITDP والبنك الدولي وموئل الأمم المتحدة.",
+    imp_capex_k: "التكلفة الرأسمالية (خفيف ← قياسي)",
+    imp_capex_n: "الشبكة الكاملة 69.1 كم + 175 حافلة (المرحلة 1: $149M–$272M)",
+    imp_time_k: "الوقت المُوفَّر للراكب",
+    imp_time_n: "14.68 مليون ساعة سنوياً (قيمة اقتصادية $12.5M/سنة)",
+    imp_hh_k: "الوفورات المالية للأسرة",
+    imp_hh_n: "$497 سنوياً للأسرة ($37.4M سنوياً على مستوى المدينة)",
+    imp_co2_k: "صافي خفض الانبعاثات والوقود",
+    imp_co2_n: "2.54 مليون لتر وقود سنوياً (وفر $2.4M من الواردات)",
+    th_tier: "مستوى التنفيذ",
+    th_infra: "البنية التحتية والمحطات والمرائب",
+    th_fleet: "الأسطول (175 حافلة)",
+    th_full: "الشبكة الكاملة (69.1 كم)",
+    th_p1: "المرحلة الأولى (28.2 كم)",
+    phase1_callout: "<strong>المرحلة الأولى التأسيسية القابلة للتنفيذ الفوري (BRT-1 + BRT-4 بطول 28.2 كم و103 حافلات):</strong> يغطي المحور الشمالي–الجنوبي (عبر باب اليمن) ومحور شارع الزبيري الشرقي–الغربي نحو 50% من ركاب الشبكة ويفك أعقد اختناق مروري في صنعاء بتكلفة <strong>$149.1 مليون (BRT خفيف)</strong> إلى <strong>$272.3 مليون (BRT قياسي)</strong>. وبأجرة موحدة ميسّرة تبلغ <strong>$0.25 – $0.35</strong>، تحقق الشبكة استرداداً تشغيلياً بنسبة <strong>103% – 144%</strong> دون الحاجة لدعم تشغيلي مستمر.",
+    cite_title: "مصادر البيانات والمعايير المرجعية:",
+    cite_1: "معهد سياسات النقل والتنمية (ITDP) — دليل تخطيط النقل السريع بالحافلات (الإصدار الرابع).",
+    cite_2: "البنك الدولي — دراسات التنقل الحضري في الشرق الأوسط وشمال أفريقيا والمرصد الاقتصادي لليمن.",
+    cite_3: "برنامج الأمم المتحدة للمستوطنات البشرية (UN-Habitat) — الملف الحضري لمدينة صنعاء ومعاملات IPCC/DEFRA.",
+    cite_4: "بيانات السكان WorldPop (2020) بدقة 100 متر وخرائط الشوارع المفتوحة OpenStreetMap."
+  }
+};
+
+let curLang = "en";
+const toggleBtn = document.getElementById("lang-toggle");
+const capexTbody = document.getElementById("capex-tbody");
+
+function renderTable(lang) {
+  capexTbody.innerHTML = REPORT.tiers.map(t => `
+    <tr>
+      <td><strong>${lang === "ar" ? t.ar : t.en}</strong></td>
+      <td class="num">$${t.nonFleet.toFixed(1)}M</td>
+      <td class="num">$${t.fleet.toFixed(1)}M</td>
+      <td class="num" style="color:var(--cyan);">$${t.full.toFixed(1)}M</td>
+      <td class="num" style="color:var(--emerald);">$${t.p1.toFixed(1)}M</td>
+    </tr>
+  `).join("");
+}
+
+function setLanguage(lang) {
+  curLang = lang;
+  const isAr = lang === "ar";
+  document.documentElement.lang = lang;
+  document.documentElement.dir = isAr ? "rtl" : "ltr";
+  toggleBtn.textContent = isAr ? "English" : "العربية";
+
+  const dict = I18N[lang];
+  document.querySelectorAll("[data-i18n]").forEach(el => {
+    const key = el.getAttribute("data-i18n");
+    if (dict[key] !== undefined) {
+      if (key === "phase1_callout") el.innerHTML = dict[key];
+      else el.textContent = dict[key];
+    }
+  });
+  renderTable(lang);
+}
+
+toggleBtn.addEventListener("click", () => setLanguage(curLang === "en" ? "ar" : "en"));
+setLanguage("en");
+</script>
+</body>
+</html>
