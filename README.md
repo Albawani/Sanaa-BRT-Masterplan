@@ -82,16 +82,38 @@ Full breakdown exported in [`outputs/IMPACT_REPORT.md`](outputs/IMPACT_REPORT.md
 | **Standard / Hybrid BRT (ITDP Silver)** | \$539.6M | \$78.8M | **\$618.3M** | **\$272.3M** |
 | **Full BRT (ITDP Gold)** | \$995.1M | \$78.8M | **\$1,073.8M** | **\$462.1M** |
 
-### Annual OPEX, Farebox Recovery & Socioeconomic Returns
+> **Phase 1 Depot Front-Loading Note:** Because Phase 1 (`28.2 km`, 40.8% of corridor length) already deploys **103 of the 175 total articulated buses (58.9% of the fleet)** on Sana'a's two heaviest spines, major depot, heavy maintenance workshop, and fueling infrastructure must be **front-loaded in Phase 1** rather than scaled linearly by corridor length.
+
+### Annual OPEX & Farebox Sensitivity Stress-Test (`9.55M` bus-km/yr | `64.96M` trips/yr)
+- **Base Case (MENA Benchmark):** `\$1.65 / bus-km`, `0%` leakage → **`\$15.76M / yr`** (`\$0.24 / trip`, break-even fare: **`\$0.243`**).
+- **Conservative Stress-Test (Yemen Operational Context):** `\$2.40 / bus-km` (spare-parts import premiums, fuel volatility, local maintenance realities) + `15%` revenue leakage → **`\$22.93M / yr`** (`\$0.35 / trip`, break-even fare: **`\$0.415`**).
+
+| Flat Fare (USD-eq.) | Base Revenue | **Base Recovery** | Base Net Balance | Stress Net Rev (−15%) | **Stress Recovery** | Stress Net Balance |
+| :---: | ---: | :---: | ---: | ---: | :---: | ---: |
+| **\$0.25** | \$16.24M | **103.0%** | +\$0.48M/yr | \$13.80M | **60.2%** | −\$9.12M/yr |
+| **\$0.35** | \$22.74M | **144.2%** | +\$6.97M/yr | \$19.33M | **84.3%** | −\$3.60M/yr |
+| **\$0.40** | \$25.99M | **164.9%** | +\$10.22M/yr | \$22.09M | **96.3%** | −\$0.84M/yr |
+
+### Socioeconomic & Environmental Returns
 | Metric | Value | Notes / Cited Basis |
 | :--- | ---: | :--- |
-| **Annual Operating Cost (OPEX)** | **\$15.76M / yr** | `9.55M` bus-km/yr @ \$1.65/bus-km (\$0.24 per passenger trip) |
-| **Farebox Recovery @ \$0.25 / \$0.35 / \$0.40** | **103.0% / 144.2% / 164.9%** | Self-sustaining operations (+ \$0.48M to + \$10.22M/yr surplus) |
 | **Commuter Time Saved** | **27.1 min / commuter / day** | `17.2 km/h` BRT vs. `10.0 km/h` mixed traffic (`14.68M hrs/yr`) |
 | **Monetized Value of Time (VoT)** | **\$12.5M / yr** | Conservative Yemen GDP-adjusted VoT (\$0.85/hr, World Bank) |
 | **Household Cash Savings** | **\$41 / month (\$497 / yr)** | Integrated BRT vs. multi-leg *dabab*/taxi (\$37.4M/yr citywide) |
 | **Net CO₂ Emissions Avoided** | **4,876 tCO₂ / yr** | Gross `16,817 t` displaced minus `11,941 t` BRT fleet (IPCC/DEFRA) |
 | **Net Fuel Imports Avoided** | **2.54M liters / yr (\$2.4M/yr)** | Reduces foreign-exchange refined fuel import dependency |
+
+---
+
+## Methodological Limitations & Implementation Risks
+
+As an open-data pre-feasibility masterplan, this study carries five transparent modeling and implementation caveats that should be addressed during bankable feasibility engineering:
+
+1. **Synthetic OD Demand:** Ridership (`191,117` daily passengers at `15%` mode share) is derived from an open-data gravity model rather than empirical household travel surveys; local boarding counts and stated-preference surveys are required to calibrate bankable feasibility forecasts.
+2. **OPEX & Farebox Sensitivity:** As shown in the Base Case vs. Conservative Stress-Test table above, while corridor demand is strong, real-world spare-parts import premiums (`\$2.40/bus-km`) and `15%` revenue leakage shift the break-even fare from `\$0.24` to `\$0.415`—requiring either modest public operating support at lower fares (`\$0.25–\$0.35`) or strict off-board fare collection enforcement.
+3. **Population Baseline (WorldPop 2020) & Civil Engineering:** WorldPop 2020 is the latest open 100 m raster and is likely conservative given post-2020 urban growth and IDP inflows. Physical corridor design must also incorporate dedicated civil-works budgets for flash-flood (*sailah*) drainage and heritage buffer protections near UNESCO-listed Bab al-Yemen.
+4. **Phase 1 Fleet & Depot Scaling:** Operating **103 articulated buses** in Phase 1 requires early institutional readiness, a full-scale front-loaded maintenance depot, driver training pipelines, and reliable fuel and spare-parts supply chains.
+5. **Residual Peak Denied Boardings (`7,704` events/day):** Residual overflows represent roughly `~2.6%` of total daily boardings concentrated in peak rush minutes (typically a `2–3 minute` wait for the next bus on `BRT-1/3/4`), which can be mitigated further via dynamic peak short-turn dispatch or `24 m` bi-articulated buses.
 
 ---
 

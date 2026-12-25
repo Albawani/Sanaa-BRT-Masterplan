@@ -85,13 +85,19 @@ ARTICULATED_BUS_COST_USD = 450_000.0  # 18m articulated diesel/CNG Euro-V BRT bu
 PHASE1_ROUTES = ("BRT-1", "BRT-4")
 
 # OPEX & Farebox Benchmarks (USD)
-OPEX_USD_PER_BUS_KM = 1.65  # MENA articulated BRT benchmark (fuel $0.60, maint $0.40, crew $0.35, AFC/stations $0.30)
+OPEX_USD_PER_BUS_KM = 1.65  # Base Case: MENA articulated BRT benchmark (fuel $0.60, maint $0.40, crew $0.35, AFC/stations $0.30)
 OPEX_BREAKDOWN_PER_BUS_KM = {
     "fuel": 0.60,
     "maintenance_tires": 0.40,
     "drivers_operations": 0.35,
     "stations_afc_admin": 0.30,
 }
+BASE_LEAKAGE_RATE = 0.00  # Base Case: 0% farebox leakage
+
+# Conservative Stress-Test (Yemen Operational Context: spare-parts import premiums, fuel volatility, collection leakage)
+STRESS_OPEX_USD_PER_BUS_KM = 2.40
+STRESS_LEAKAGE_RATE = 0.15  # 15% revenue leakage (fare evasion / collection losses)
+
 FARE_SCENARIOS_USD = [0.25, 0.35, 0.40]
 REFERENCE_FARE_USD = 0.30  # Affordable single integrated fare (with free transfer)
 
@@ -361,25 +367,43 @@ def compute_impact_report(
             "cost_per_km_m": round(p1_tot_m / max(p1_km, 1e-6), 2),
         }
 
-    # 2. Annual OPEX & Farebox Sustainability
+    # 2. Annual OPEX & Farebox Sustainability (Base Case vs. Conservative Yemen Stress-Test)
     annual_bus_km = gtfs_ops["total_annual_bus_km"]
-    annual_opex_usd = annual_bus_km * OPEX_USD_PER_BUS_KM
     annual_trips = sim_info["annual_passenger_trips"]
-    opex_per_trip_usd = annual_opex_usd / max(annual_trips, 1)
 
-    fare_scenarios: list[dict[str, Any]] = []
-    for fare in FARE_SCENARIOS_USD:
-        rev_usd = annual_trips * fare
-        frr_pct = 100.0 * rev_usd / max(annual_opex_usd, 1.0)
-        net_usd = rev_usd - annual_opex_usd
-        fare_scenarios.append(
-            {
-                "fare_usd": fare,
-                "annual_revenue_m": round(rev_usd / 1e6, 2),
-                "farebox_recovery_pct": round(frr_pct, 1),
-                "net_operating_balance_m": round(net_usd / 1e6, 2),
-            }
-        )
+    def _evaluate_opex_case(unit_opex: float, leakage_rate: float) -> dict[str, Any]:
+        tot_opex_usd = annual_bus_km * unit_opex
+        opex_per_trip = tot_opex_usd / max(annual_trips, 1)
+        collect_factor = 1.0 - leakage_rate
+        break_even_fare = tot_opex_usd / max(annual_trips * collect_factor, 1e-6)
+        scenarios: list[dict[str, Any]] = []
+        for fare in FARE_SCENARIOS_USD:
+            gross_rev_usd = annual_trips * fare
+            net_rev_usd = gross_rev_usd * collect_factor
+            frr_pct = 100.0 * net_rev_usd / max(tot_opex_usd, 1.0)
+            balance_usd = net_rev_usd - tot_opex_usd
+            scenarios.append(
+                {
+                    "fare_usd": fare,
+                    "annual_revenue_m": round(net_rev_usd / 1e6, 2),
+                    "farebox_recovery_pct": round(frr_pct, 1),
+                    "net_operating_balance_m": round(balance_usd / 1e6, 2),
+                }
+            )
+        return {
+            "opex_per_bus_km_usd": unit_opex,
+            "revenue_leakage_pct": round(leakage_rate * 100.0, 1),
+            "annual_opex_m": round(tot_opex_usd / 1e6, 2),
+            "opex_per_passenger_trip_usd": round(opex_per_trip, 2),
+            "break_even_fare_usd": round(break_even_fare, 3),
+            "fare_scenarios": scenarios,
+        }
+
+    base_opex_case = _evaluate_opex_case(OPEX_USD_PER_BUS_KM, BASE_LEAKAGE_RATE)
+    stress_opex_case = _evaluate_opex_case(STRESS_OPEX_USD_PER_BUS_KM, STRESS_LEAKAGE_RATE)
+    annual_opex_usd = annual_bus_km * OPEX_USD_PER_BUS_KM
+    opex_per_trip_usd = base_opex_case["opex_per_passenger_trip_usd"]
+    fare_scenarios = base_opex_case["fare_scenarios"]
 
     # 3. Commuter Time Savings & Economic Value of Time (VoT)
     avg_trip_km = sim_info["avg_trip_km"]
@@ -463,12 +487,22 @@ def compute_impact_report(
         },
         "capex_full_network_usd_m": capex_full,
         "capex_phase1_starter_usd_m": capex_phase1,
+        "phase1_depot_frontloading_note": (
+            f"Phase 1 ({round(p1_km, 1)} km) deploys {gtfs_ops['phase1_fleet']} of the "
+            f"{gtfs_ops['total_fleet']} total articulated buses "
+            f"({round(100.0 * gtfs_ops['phase1_fleet'] / max(gtfs_ops['total_fleet'], 1), 1)}% of fleet), "
+            "requiring primary maintenance depot, workshop, and fueling infrastructure to be front-loaded "
+            "in Phase 1 rather than scaled linearly by corridor length."
+        ),
         "opex_and_farebox": {
             "opex_per_bus_km_usd": OPEX_USD_PER_BUS_KM,
             "opex_breakdown_usd": OPEX_BREAKDOWN_PER_BUS_KM,
-            "annual_opex_m": round(annual_opex_usd / 1e6, 2),
-            "opex_per_passenger_trip_usd": round(opex_per_trip_usd, 2),
+            "annual_opex_m": base_opex_case["annual_opex_m"],
+            "opex_per_passenger_trip_usd": base_opex_case["opex_per_passenger_trip_usd"],
+            "break_even_fare_usd": base_opex_case["break_even_fare_usd"],
             "fare_scenarios": fare_scenarios,
+            "base_case": base_opex_case,
+            "stress_test": stress_opex_case,
         },
         "time_savings": {
             "avg_trip_length_km": avg_trip_km,
@@ -580,26 +614,31 @@ def render_impact_markdown(rep: dict[str, Any]) -> str:
 
     lines.extend([
         "",
-        "## 3. Annual OPEX & Farebox Sustainability",
+        f"> **Phase 1 Depot & Workshop Front-Loading Note:** Although Phase 1 represents `40.8%` of corridor length (`{net['phase1_km']} km` of `{net['total_corridor_km']} km`), it already deploys **`{ops['phase1_fleet_buses']}` of the `{ops['total_fleet_buses']}` total articulated buses (`{100.0 * ops['phase1_fleet_buses'] / max(ops['total_fleet_buses'], 1):.1f}%` of the fleet)** to serve Sana'a's two highest-volume spines. Consequently, primary maintenance depots, heavy workshops, spare-parts warehousing, and fueling facilities must be **front-loaded in Phase 1** rather than scaled linearly with route kilometers.",
+        "",
+        "## 3. Annual OPEX & Farebox Sensitivity Stress-Test",
         "",
         f"- **Annual Bus-km (incl. 8% deadhead):** `{ops['annual_total_bus_km_m']:.2f}M bus-km/year` (`{ops['daily_revenue_bus_km']:,.0f}` revenue bus-km/day)",
-        f"- **Unit Operating Cost:** `\\${opex['opex_per_bus_km_usd']:.2f} / bus-km` (Fuel \\$0.60, Maintenance \\$0.40, Crew \\$0.35, Stations/AFC/Admin \\$0.30)",
-        f"- **Total Annual OPEX:** **`\\${opex['annual_opex_m']:.2f}M / year`** (`\\${opex['opex_per_passenger_trip_usd']:.2f}` per passenger trip)",
+        f"- **Base Case (MENA Benchmark):** `\\${opex['base_case']['opex_per_bus_km_usd']:.2f} / bus-km`, `0%` farebox leakage → **`\\${opex['base_case']['annual_opex_m']:.2f}M / yr`** (`\\${opex['base_case']['opex_per_passenger_trip_usd']:.2f}/trip`, break-even fare: **`\\${opex['base_case']['break_even_fare_usd']:.2f}`**).",
+        f"- **Conservative Stress-Test (Yemen Operational Context):** `\\${opex['stress_test']['opex_per_bus_km_usd']:.2f} / bus-km` (spare-parts import premiums, fuel volatility, local maintenance realities) + `15%` revenue leakage → **`\\${opex['stress_test']['annual_opex_m']:.2f}M / yr`** (`\\${opex['stress_test']['opex_per_passenger_trip_usd']:.2f}/trip`, break-even fare: **`\\${opex['stress_test']['break_even_fare_usd']:.2f}`**).",
         "",
-        "| Flat Fare Scenario (USD-eq.) | Annual Ridership | Annual Farebox Revenue | Farebox Recovery Ratio | Net Operating Balance |",
-        "| :---: | ---: | ---: | ---: | ---: |",
+        "| Flat Fare (USD-eq.) | Base Case Revenue | **Base Case Recovery** | Base Net Balance | Stress-Test Net Rev (-15%) | **Stress-Test Recovery** | Stress Net Balance |",
+        "| :---: | ---: | :---: | ---: | ---: | :---: | ---: |",
     ])
-    for fs in opex["fare_scenarios"]:
-        bal = fs["net_operating_balance_m"]
-        sign = "+" if bal >= 0 else "−"
+    for b_fs, s_fs in zip(opex["base_case"]["fare_scenarios"], opex["stress_test"]["fare_scenarios"]):
+        b_bal = b_fs["net_operating_balance_m"]
+        s_bal = s_fs["net_operating_balance_m"]
+        b_sign = "+" if b_bal >= 0 else "−"
+        s_sign = "+" if s_bal >= 0 else "−"
         lines.append(
-            f"| **\\${fs['fare_usd']:.2f}** | {ops['annual_passenger_trips_m']:.2f}M | "
-            f"\\${fs['annual_revenue_m']:.2f}M | **{fs['farebox_recovery_pct']:.1f}%** | {sign}\\${abs(bal):.2f}M / yr |"
+            f"| **\\${b_fs['fare_usd']:.2f}** | \\${b_fs['annual_revenue_m']:.2f}M | **{b_fs['farebox_recovery_pct']:.1f}%** | "
+            f"{b_sign}\\${abs(b_bal):.2f}M/yr | \\${s_fs['annual_revenue_m']:.2f}M | **{s_fs['farebox_recovery_pct']:.1f}%** | "
+            f"{s_sign}\\${abs(s_bal):.2f}M/yr |"
         )
 
     lines.extend([
         "",
-        "> At an affordable flat fare of **\\$0.35–\\$0.40** (below typical multi-leg informal minibus fares), Sana'a's Tier-1 BRT achieves **>100% operational cost recovery** without ongoing municipal subsidies.",
+        f"> **Financial Resilience Takeaway:** Under the Base Case, the network covers `100%` of OPEX at `\\${opex['base_case']['break_even_fare_usd']:.2f}` (`\\${opex['base_case']['break_even_fare_usd']:.3f}`). Under the severe Yemen Stress-Test (`\\$2.40/bus-km` + `15%` leakage), the exact **break-even fare rises to `\\${opex['stress_test']['break_even_fare_usd']:.3f}`** (~`\\$0.42`) — meaning a `\\$0.35` flat fare recovers **`{opex['stress_test']['fare_scenarios'][1]['farebox_recovery_pct']:.1f}%`** of OPEX (modest subsidy of `\\${abs(opex['stress_test']['fare_scenarios'][1]['net_operating_balance_m']):.2f}M/yr`), while a `\\$0.40` fare reaches **`{opex['stress_test']['fare_scenarios'][2]['farebox_recovery_pct']:.1f}%`** (near break-even, `−\\${abs(opex['stress_test']['fare_scenarios'][2]['net_operating_balance_m']):.2f}M/yr`) and closed-station AFC enforcement restores full operational self-sufficiency.",
         "",
         "## 4. Commuter Time Savings, Household Cash Relief & Environmental Gains",
         "",
@@ -609,7 +648,17 @@ def render_impact_markdown(rep: dict[str, Any]) -> str:
         f"- **Economic Payback:** Combined annual economic + household benefits (`\\${hl['annual_economic_and_household_benefit_m']:.1f}M/yr`) yield a simple socioeconomic payback of **`{hl['simple_payback_light_yrs']} years`** (Light BRT) to **`{hl['simple_payback_standard_yrs']} years`** (Standard BRT).",
         f"- **Decarbonization & Fuel Security:** Displacing aging minibuses (65%) and private cars/taxis (25%) avoids **`{env['gross_co2_avoided_tons']:,.0f} tCO₂/yr`** gross; after accounting for BRT fleet emissions (`{env['brt_fleet_co2_tons']:,.0f} tCO₂/yr`), the network delivers a net reduction of **`{env['net_co2_avoided_tons_per_year']:,.0f} metric tons CO₂/year`** and cuts Yemen's refined fuel imports by **`{env['net_fuel_saved_m_liters_per_year']:.2f} million liters/year`** (**`\\${env['annual_fuel_import_savings_m_usd']:.1f}M/year`**).",
         "",
-        "## 5. Methodology Notes & Benchmark Citations",
+        "## 5. Methodological Limitations & Implementation Risks",
+        "",
+        "As an open-data pre-feasibility masterplan, this study carries five transparent modeling and implementation caveats that must be addressed during bankable feasibility engineering:",
+        "",
+        f"1. **Synthetic OD Demand:** Daily ridership (`{ops['daily_completed_trips']:,}` pax/day at `{ops['mode_share_pct']:.0f}%` mode share) is generated via an open-data gravity model rather than empirical household travel surveys; on-street boarding counts and stated-preference surveys are required to calibrate bankable ridership forecasts.",
+        f"2. **OPEX & Farebox Sensitivity:** As quantified in Section 3, Yemen's spare-parts import premiums, fuel price volatility, and fare-collection leakage (`$2.40/bus-km` + `15%` leakage) raise the break-even fare from `\\${opex['base_case']['break_even_fare_usd']:.2f}` to `\\${opex['stress_test']['break_even_fare_usd']:.2f}`, potentially shifting operations from surplus to requiring modest public subsidy or strict closed-station AFC enforcement.",
+        "3. **Population Baseline (WorldPop 2020) & Civil Engineering Constraints:** WorldPop 2020 is the latest open 100 m raster and is likely conservative given post-2020 urban growth and IDP inflows. Physical corridor engineering must also budget explicitly for seasonal flash-flood (*sailah*) drainage works and heritage buffer protections near UNESCO-listed Bab al-Yemen.",
+        f"4. **Phase 1 Fleet & Depot Scaling:** Operating `{ops['phase1_fleet_buses']}` articulated buses in Phase 1 (`58.9%` of the full fleet) demands early institutional readiness, a full-scale front-loaded maintenance depot, driver training pipelines, and resilient fuel/spare-parts supply chains.",
+        f"5. **Residual Peak Denied Boardings (`{ops['daily_denied_events']:,}` events/day):** Residual overflows represent roughly `~2.6%` of total daily boardings (`~300k` boarding legs) concentrated in peak rush minutes—typically translating to a `2–3 minute` wait for the next bus on `BRT-1/3/4`—which can be further mitigated via dynamic peak short-turn dispatch or bi-articulated (`24 m`) vehicles.",
+        "",
+        "## 6. Methodology Notes & Benchmark Citations",
         "",
     ])
     for cite in rep["citations"]:
@@ -700,11 +749,30 @@ def main(argv: list[str] | None = None) -> int:
             f"${tf['total_m']:>9.1f}M ${tp['total_m']:>12.1f}M"
         )
 
-    print(f"\n2. Annual OPEX & Farebox Sustainability (Annual OPEX: ${opex['annual_opex_m']:.2f}M | ${opex['opex_per_passenger_trip_usd']:.2f}/trip):")
-    for fs in opex["fare_scenarios"]:
+    base_c = opex["base_case"]
+    stress_c = opex["stress_test"]
+    print("\n2. OPEX & Farebox Sensitivity Stress-Test (Base Case vs. Conservative Yemen Stress-Test):")
+    print(
+        f"   Base Case   : ${base_c['opex_per_bus_km_usd']:.2f}/bus-km, 0% leakage  | "
+        f"Annual OPEX: ${base_c['annual_opex_m']:.2f}M (${base_c['opex_per_passenger_trip_usd']:.2f}/trip) | "
+        f"Break-Even Fare: ${base_c['break_even_fare_usd']:.2f}"
+    )
+    print(
+        f"   Stress-Test : ${stress_c['opex_per_bus_km_usd']:.2f}/bus-km, 15% leakage | "
+        f"Annual OPEX: ${stress_c['annual_opex_m']:.2f}M (${stress_c['opex_per_passenger_trip_usd']:.2f}/trip) | "
+        f"Break-Even Fare: ${stress_c['break_even_fare_usd']:.2f}"
+    )
+    print(
+        f"   {'Fare':<7} {'Base Rev':>10} {'Base FRR':>10} {'Base Net':>11} | "
+        f"{'Stress Rev':>11} {'Stress FRR':>11} {'Stress Net':>11}"
+    )
+    print("   " + "-" * 78)
+    for bf, sf in zip(base_c["fare_scenarios"], stress_c["fare_scenarios"]):
         print(
-            f"   Fare ${fs['fare_usd']:.2f} -> Revenue ${fs['annual_revenue_m']:>5.2f}M/yr | "
-            f"Recovery: {fs['farebox_recovery_pct']:>5.1f}% | Net: ${fs['net_operating_balance_m']:>+6.2f}M/yr"
+            f"   ${bf['fare_usd']:<6.2f} ${bf['annual_revenue_m']:>8.2f}M {bf['farebox_recovery_pct']:>9.1f}% "
+            f"${bf['net_operating_balance_m']:>+9.2f}M | "
+            f"${sf['annual_revenue_m']:>9.2f}M {sf['farebox_recovery_pct']:>10.1f}% "
+            f"${sf['net_operating_balance_m']:>+9.2f}M"
         )
 
     print("\n3. Time, Household & Environmental Impact (Annual):")

@@ -155,6 +155,7 @@
       "cost_per_km_m": 16.41
     }
   },
+  "phase1_depot_frontloading_note": "Phase 1 (28.2 km) deploys 103 of the 175 total articulated buses (58.9% of fleet), requiring primary maintenance depot, workshop, and fueling infrastructure to be front-loaded in Phase 1 rather than scaled linearly by corridor length.",
   "opex_and_farebox": {
     "opex_per_bus_km_usd": 1.65,
     "opex_breakdown_usd": {
@@ -165,6 +166,7 @@
     },
     "annual_opex_m": 15.76,
     "opex_per_passenger_trip_usd": 0.24,
+    "break_even_fare_usd": 0.243,
     "fare_scenarios": [
       {
         "fare_usd": 0.25,
@@ -184,7 +186,61 @@
         "farebox_recovery_pct": 164.9,
         "net_operating_balance_m": 10.22
       }
-    ]
+    ],
+    "base_case": {
+      "opex_per_bus_km_usd": 1.65,
+      "revenue_leakage_pct": 0.0,
+      "annual_opex_m": 15.76,
+      "opex_per_passenger_trip_usd": 0.24,
+      "break_even_fare_usd": 0.243,
+      "fare_scenarios": [
+        {
+          "fare_usd": 0.25,
+          "annual_revenue_m": 16.24,
+          "farebox_recovery_pct": 103.0,
+          "net_operating_balance_m": 0.48
+        },
+        {
+          "fare_usd": 0.35,
+          "annual_revenue_m": 22.74,
+          "farebox_recovery_pct": 144.2,
+          "net_operating_balance_m": 6.97
+        },
+        {
+          "fare_usd": 0.4,
+          "annual_revenue_m": 25.99,
+          "farebox_recovery_pct": 164.9,
+          "net_operating_balance_m": 10.22
+        }
+      ]
+    },
+    "stress_test": {
+      "opex_per_bus_km_usd": 2.4,
+      "revenue_leakage_pct": 15.0,
+      "annual_opex_m": 22.93,
+      "opex_per_passenger_trip_usd": 0.35,
+      "break_even_fare_usd": 0.415,
+      "fare_scenarios": [
+        {
+          "fare_usd": 0.25,
+          "annual_revenue_m": 13.8,
+          "farebox_recovery_pct": 60.2,
+          "net_operating_balance_m": -9.12
+        },
+        {
+          "fare_usd": 0.35,
+          "annual_revenue_m": 19.33,
+          "farebox_recovery_pct": 84.3,
+          "net_operating_balance_m": -3.6
+        },
+        {
+          "fare_usd": 0.4,
+          "annual_revenue_m": 22.09,
+          "farebox_recovery_pct": 96.3,
+          "net_operating_balance_m": -0.84
+        }
+      ]
+    }
   },
   "time_savings": {
     "avg_trip_length_km": 5.42,
